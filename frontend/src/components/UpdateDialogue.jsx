@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useId } from 'react';
 import { PencilIcon } from './Icons';
+import DatumEingabe from './DatumEingabe';
 
 /*
  * Dialog mit Formularfeldern – zum Anlegen und zum Bearbeiten.
  *
  * Props:
  *   fields         – [{ name, label, type, required, placeholder? }]
+ *                    type 'datum' = deutsches Datumsfeld (Wert als ISO-String)
  *   initialValues  – Startwerte beim Öffnen
  *   onSave         – async (values) => void; wirft bei Fehler, dann bleibt der Dialog offen
  *   title          – Überschrift im Dialog
@@ -109,16 +111,25 @@ export default function UpdateDialogue({
                                 {field.label}
                                 {!field.required && <span className="form-field__optional"> (optional)</span>}
                             </label>
-                            <input
-                                type={field.type}
-                                id={`${id}-${field.name}`}
-                                required={field.required}
-                                name={field.name}
-                                placeholder={field.placeholder}
-                                autoFocus={index === 0}
-                                value={values[field.name] || ''}
-                                onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
-                            />
+                            {field.type === 'datum' ? (
+                                <DatumEingabe
+                                    id={`${id}-${field.name}`}
+                                    required={field.required}
+                                    value={values[field.name] || ''}
+                                    onChange={(iso) => setValues({ ...values, [field.name]: iso })}
+                                />
+                            ) : (
+                                <input
+                                    type={field.type}
+                                    id={`${id}-${field.name}`}
+                                    required={field.required}
+                                    name={field.name}
+                                    placeholder={field.placeholder}
+                                    autoFocus={index === 0}
+                                    value={values[field.name] || ''}
+                                    onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
+                                />
+                            )}
                         </div>
                     ))}
                     {error && <p className="alert" role="alert">{error}</p>}

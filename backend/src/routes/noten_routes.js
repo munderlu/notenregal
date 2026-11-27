@@ -2,12 +2,31 @@ import { Router } from "express";
 import { getDb } from "../db/index.js";
 import multer from 'multer';
 import { webdavClient, notenPfad, deleteNotenFile } from "../webdav.js";
+import { lokalesPdf, speichereLokal, seitenInfo, seiteFertig, seitenBild, vorbereiten, entferneSeiten } from "../seiten.js";
 
 export const notenRouter = Router();
 
 const upload = multer({ storage: multer.memoryStorage() });
 
 // ---------------------------------- Noten ---------------------------------------------
+
+// Alle Noten mit Song – z. B. für die Auswahl beim Zusammenstellen einer Setlist
+notenRouter.get("/", (req, res) => {
+    try {
+        const db = getDb();
+        const noten = db.prepare(`
+            SELECT n.noten_id, n.instrument, s.song_id, s.title, s.composer
+            FROM Noten n
+            JOIN Songs s ON s.song_id = n.song_id
+            ORDER BY s.title, n.instrument
+        `).all();
+
+        res.status(200).json(noten);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: "Datenbankfehler" });
+    }
+});
 
 notenRouter.get("/:song_id", (req, res) => {
     try {
@@ -53,6 +72,11 @@ notenRouter.post('/upload/:song_id', upload.single('pdfFile'), async (req, res) 
         // Datei-Buffer direkt zu WebDAV senden
         await webdavClient.putFileContents(notenPfad(noten_id), req.file.buffer);
 
+        // Seitenbilder für den Viewer gleich im Hintergrund vorbereiten
+        speichereLokal(noten_id, req.file.buffer)
+            .then(() => vorbereiten(noten_id))
+            .catch(err => console.error(`Seitenbilder für Noten ${noten_id} fehlgeschlagen:`, err.message));
+
         res.status(201).json({
             noten_id,
             song_id: Number(song_id),
@@ -84,18 +108,20 @@ notenRouter.get('/download/:noten_id', async (req, res) => {
             return res.status(404).json({ error: 'Noten nicht gefunden' });
         }
 
-        const datei = await webdavClient.getFileContents(notenPfad(noten.noten_id));
+        // Aus dem lokalen Cache – beim ersten Mal wird das PDF aus dem WebDAV geholt
+        const datei = await lokalesPdf(noten.noten_id);
 
         // Dateiname z. B. „Für Elise - Klavier.pdf“ (Sonderzeichen über filename* nach RFC 5987)
         const dateiname = `${noten.title} - ${noten.instrument}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
         const asciiName = dateiname.replace(/[^\x20-\x7E]/g, '_');
         const art = req.query.download !== undefined ? 'attachment' : 'inline';
 
-        res.set({
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `${art}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(dateiname)}`,
+        res.sendFile(datei, {
+            headers: {
+                'Content-Type': 'application/pdf',
+                'Content-Disposition': `${art}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(dateiname)}`,
+            },
         });
-        res.status(200).send(Buffer.from(datei));
     } catch (error) {
         console.error('Download-Fehler:', error);
         if (error?.status === 404) {
@@ -144,11 +170,66 @@ notenRouter.delete('/:noten_id', async (req, res) => {
 
         // Erst die Datei löschen – schlägt das fehl, bleibt der Eintrag erhalten.
         await deleteNotenFile(noten.noten_id);
+        await entferneSeiten(noten.noten_id);
 
         db.prepare("DELETE FROM Noten WHERE noten_id = ?").run(noten.noten_id);
         res.status(204).send();
     } catch (error) {
         console.error('Lösch-Fehler:', error);
         res.status(500).json({ error: 'Fehler beim Löschen der Noten' });
+    }
+});
+
+// ---------------------------------- Seitenbilder für den Viewer ----------------------------------
+
+function findeNoten(noten_id) {
+    return getDb().prepare("SELECT noten_id FROM Noten WHERE noten_id = ?").get(noten_id);
+}
+
+// Seiten einer Note: Größe in PDF-Punkten und ob das Bild schon fertig ist.
+// Stößt nebenbei das Vorbereiten aller Seiten an.
+notenRouter.get('/:noten_id/seiten', async (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+        const info = await seitenInfo(noten_id);
+        vorbereiten(noten_id).catch(err => console.error(err));
+
+        const seiten = await Promise.all(info.seiten.map(async (s, i) => ({
+            nr: i + 1,
+            breite: s.breite,
+            hoehe: s.hoehe,
+            fertig: await seiteFertig(noten_id, i + 1),
+        })));
+        res.status(200).json({ noten_id, seiten });
+    } catch (error) {
+        console.error('Seiten-Fehler:', error);
+        res.status(500).json({ error: 'Seiten konnten nicht vorbereitet werden' });
+    }
+});
+
+// Bild einer Seite. Ist es noch nicht fertig, wird es sofort (vor allen anderen) erzeugt
+// und die Antwort wartet so lange. Die Bilder ändern sich nie – Noten bekommen beim
+// Hochladen immer eine neue ID –, deshalb darf der Browser sie dauerhaft cachen.
+notenRouter.get('/:noten_id/seiten/:nr', async (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    const nr = Number(req.params.nr);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+        const info = await seitenInfo(noten_id);
+        if (!Number.isInteger(nr) || nr < 1 || nr > info.seiten.length) {
+            return res.status(404).json({ error: 'Seite nicht gefunden' });
+        }
+        const datei = await seitenBild(noten_id, nr);
+        res.sendFile(datei, {
+            headers: { 'Cache-Control': 'private, max-age=31536000, immutable' },
+        });
+    } catch (error) {
+        console.error('Seitenbild-Fehler:', error);
+        res.status(500).json({ error: 'Seite konnte nicht erzeugt werden' });
     }
 });

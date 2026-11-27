@@ -278,3 +278,144 @@ export async function deleteNoten(noten_id) {
         throw err;
     }
 }
+
+export async function getAlleNoten() {
+    try {
+        const response = await fetch('/api/noten');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error fetching alle noten:', err);
+        throw err;
+    }
+}
+
+// ------------------------------ Setlisten ---------------------------------------------
+
+export async function getAllSetlisten() {
+    try {
+        const response = await fetch('/api/setlisten');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error fetching setlisten:', err);
+        throw err;
+    }
+}
+
+export async function getSetlistDetails(setlist_id) {
+    try {
+        const response = await fetch(`/api/setlisten/${setlist_id}`);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error fetching setlist details:', err);
+        throw err;
+    }
+}
+
+export async function addSetlist(values) {
+    try {
+        const response = await fetch('/api/setlisten', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(values),
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error adding setlist:', err);
+        throw err;
+    }
+}
+
+export async function updateSetlist(setlist_id, values) {
+    try {
+        const response = await fetch(`/api/setlisten/${setlist_id}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(values),
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error updating setlist:', err);
+        throw err;
+    }
+}
+
+export async function deleteSetlist(setlist_id) {
+    try {
+        const response = await fetch(`/api/setlisten/${setlist_id}`, {
+            method: 'DELETE',
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return 1;
+    } catch (err) {
+        console.error('Error deleting setlist:', err);
+        throw err;
+    }
+}
+
+// Speichert die komplette Reihenfolge einer Setlist und liefert die Einträge zurück
+export async function saveSetlistEintraege(setlist_id, noten_ids) {
+    try {
+        const response = await fetch(`/api/setlisten/${setlist_id}/eintraege`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ noten_ids }),
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (err) {
+        console.error('Error saving setlist eintraege:', err);
+        throw err;
+    }
+}
+
+// Seiten einer Note für den Viewer: [{ nr, breite, hoehe, fertig }] (Größe in PDF-Punkten)
+export async function getNotenSeiten(noten_id) {
+    try {
+        const response = await fetch(`/api/noten/${noten_id}/seiten`);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return (await response.json()).seiten;
+    } catch (err) {
+        console.error('Error fetching noten seiten:', err);
+        throw err;
+    }
+}
+
+// Bild einer Seite (wird bei Bedarf auf dem Server erzeugt)
+export function getSeitenBildUrl(noten_id, nr) {
+    return `/api/noten/${noten_id}/seiten/${nr}`;
+}

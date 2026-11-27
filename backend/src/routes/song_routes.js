@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../db/index.js";
 import { deleteNotenFile } from "../webdav.js";
+import { entferneSeiten } from "../seiten.js";
 
 export const songsRouter = Router();
 
@@ -77,6 +78,8 @@ songsRouter.delete("/:song_id", async (req, res) => {
 
         // PDFs im WebDAV entfernen. Der Song ist dann schon gelöscht –
         // schlägt eine Datei fehl, wird das nur protokolliert.
+        // Cache unabhängig davon leeren – die Noten gibt es in der Datenbank ja nicht mehr
+        await Promise.allSettled(notenIds.map(entferneSeiten));
         const results = await Promise.allSettled(notenIds.map(deleteNotenFile));
         results.forEach((r, i) => {
             if (r.status === 'rejected') {

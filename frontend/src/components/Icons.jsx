@@ -214,3 +214,44 @@ export function VollbildVerlassenIcon(props) {
         </Icon>
     );
 }
+
+// Griff zum Ziehen (Sortieren)
+export function GripIcon(props) {
+    return (
+        <Icon {...props}>
+            <circle cx="9" cy="6" r="1" fill="currentColor" />
+            <circle cx="15" cy="6" r="1" fill="currentColor" />
+            <circle cx="9" cy="12" r="1" fill="currentColor" />
+            <circle cx="15" cy="12" r="1" fill="currentColor" />
+            <circle cx="9" cy="18" r="1" fill="currentColor" />
+            <circle cx="15" cy="18" r="1" fill="currentColor" />
+        </Icon>
+    );
+}
+
+export function PlayIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" fill="currentColor" />
+        </Icon>
+    );
+}
+
+export function CheckIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M20 6 9 17l-5-5" />
+        </Icon>
+    );
+}
+
+export function CalendarIcon(props) {
+    return (
+        <Icon {...props}>
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <path d="M16 2v4" />
+            <path d="M8 2v4" />
+            <path d="M3 10h18" />
+        </Icon>
+    );
+}

@@ -30,3 +30,6 @@ npm-debug.log*
 !.vscode/extensions.json
 .idea
 .DS_Store
+
+# Cache für Original-PDFs und Seitenbilder des Viewers
+backend/data/cache/
