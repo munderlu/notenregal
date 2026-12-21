@@ -94,3 +94,58 @@ Das Dictionary legt fest, was ich im Projekt unter einem Begriff verstehen.
 - WebDAV zur Verbindung mit Nextcloud
 
 ---
+
+## 🐳 Docker-Deployment
+
+Frontend und Backend werden mit Docker Compose gebaut und gestartet. Das Backend nutzt ein lokales Verzeichnis `./data` für SQLite und den Seitenbild-Cache; die PDF-Dateien selbst liegen weiterhin im konfigurierten WebDAV-Speicher.
+
+### Voraussetzungen
+
+- Docker Engine und Docker Compose v2 auf dem Server
+- Ein erreichbarer WebDAV-Speicher (z. B. Nextcloud)
+- Eine Domain mit HTTPS-Reverse-Proxy für den produktiven Zugriff. Die Anmeldung setzt ein `Secure`-Cookie.
+
+### Einrichten
+
+1. Umgebungsdatei anlegen und die WebDAV-Werte eintragen:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Den Login-Passwort-Hash erzeugen. Das geht lokal nach `npm ci` mit `npm --workspace=backend run passwort-hash` oder direkt mit dem gebauten Backend-Container:
+
+   ```sh
+   docker compose build backend
+   docker compose run --rm --no-deps backend node backend/src/scripts/passwort-hash.js
+   ```
+
+   Den ausgegebenen `ADMIN_PASSWORT_HASH` in `.env` eintragen. Den Hash in einfache Anführungszeichen setzen, z. B. `ADMIN_PASSWORT_HASH='$2b$10$…'`.
+
+3. Datenverzeichnis vorbereiten. Der Container läuft als Benutzer mit UID 1000:
+
+   ```sh
+   mkdir -p data
+   sudo chown -R 1000:1000 data
+   ```
+
+4. Anwendung starten:
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs -f
+   ```
+
+   Der Healthcheck ist unter `http://127.0.0.1:8080/api/health` erreichbar. Der Webserver ist absichtlich nur auf `127.0.0.1:8080` des Hosts veröffentlicht. Den HTTPS-Reverse-Proxy (z. B. Caddy) auf diesen lokalen Port zeigen lassen. Beispiel für Caddy:
+
+   ```caddy
+   notenregal.example.org {
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+### Aktualisieren und sichern
+
+- Aktualisieren: `git pull` und anschließend `docker compose up -d --build`.
+- Sichern: das Verzeichnis `data/` (SQLite-Datenbank und Cache) sowie den WebDAV-Speicher sichern.
+- Beim Umzug einer bestehenden Installation die SQLite-Datenbank nach `data/notenregal.db` kopieren, bevor der Container zum ersten Mal gestartet wird. Für eine konsistente Kopie die bisherige Backend-Instanz zuerst beenden.

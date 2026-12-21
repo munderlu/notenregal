@@ -7,6 +7,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Persistente Laufzeitdaten für Docker
+/data/
+
 # lokale SQLite-Datenbank (Testdaten, nicht Teil des Codes)
 *.sqlite
 *.sqlite3
