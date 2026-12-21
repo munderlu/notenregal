@@ -1917,3 +1917,181 @@ select.viewer__instrument option {
     gap: var(--space-2);
     font-weight: 600;
 }
+
+/* ===== Notizen über dem Notenblatt ===== */
+.viewer__btn--aktiv {
+    background: var(--hover);
+    color: var(--accent);
+}
+
+.viewer__notizleiste {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.viewer--vollbild .viewer__notizleiste {
+    position: absolute;
+    bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    left: 50%;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
+    transform: translateX(-50%);
+}
+
+.viewer__notiz-trenner {
+    width: 1px;
+    height: 1.5rem;
+    margin: 0 var(--space-1);
+    background: var(--rule);
+}
+
+.viewer__farben,
+.viewer__staerken {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.viewer__farbe {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.viewer__farbe--aktiv {
+    border-color: var(--surface);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.viewer__staerke {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    cursor: pointer;
+}
+
+.viewer__staerke span {
+    border-radius: 999px;
+    background: currentColor;
+}
+
+.viewer__staerke--aktiv {
+    border-color: var(--accent);
+    background: var(--hover);
+    color: var(--accent);
+}
+
+.viewer__notizen {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.viewer__notizen--bearbeiten {
+    pointer-events: auto;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.viewer__notizen--radierer {
+    cursor: cell;
+}
+
+.viewer__notizen--versteckt {
+    visibility: hidden;
+}
+
+.viewer__links {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.viewer__links--platzieren {
+    pointer-events: all;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.viewer__link-marke--klickbar {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.viewer__link-marke--start circle,
+.viewer__link-marke--vorschau circle {
+    fill: #1769aa;
+    stroke: #fff;
+    stroke-width: calc(var(--link-groesse) * 0.09);
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+
+.viewer__link-marke--start text,
+.viewer__link-marke--vorschau text {
+    fill: #fff;
+    font-family: sans-serif;
+    font-size: var(--link-groesse);
+    font-weight: 800;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.viewer__link-zielnummer {
+    paint-order: stroke;
+    stroke: #1769aa;
+    stroke-width: calc(var(--link-groesse) * 0.23);
+    stroke-linejoin: round;
+    font-size: calc(var(--link-groesse) * 0.62) !important;
+}
+
+.viewer__link-marke--ziel {
+    pointer-events: none;
+}
+
+.viewer__link-zielring {
+    fill: rgba(23, 105, 170, 0.14);
+    stroke: #1769aa;
+    stroke-width: calc(var(--link-groesse) * 0.14);
+    stroke-dasharray: calc(var(--link-groesse) * 0.23) calc(var(--link-groesse) * 0.14);
+}
+
+.viewer__link-marke--vorschau circle {
+    fill: #d97706;
+}
+
+.viewer__link-hinweis {
+    flex: 1 1 100%;
+    padding: 0 var(--space-2);
+    color: var(--graphite);
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.noten__download-notizen {
+    font-size: 0.85rem;
+}

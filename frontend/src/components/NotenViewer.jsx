@@ -2,13 +2,17 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
     getSongDetails, getNoten, getNotenUrl, getSetlistDetails, getNotenSeiten, getSeitenBildUrl,
+    getNotizen, addNotiz, deleteNotiz, getNotenLinks, addNotenLink, deleteNotenLink,
 } from "../helper/api";
 import {
     CloseIcon, DownloadIcon, ChevronLeftIcon, ChevronRightIcon,
     ZoomInIcon, ZoomOutIcon, FitPageIcon, FitWidthIcon,
     ScrollIcon, EinzelseiteIcon, DoppelseiteIcon, HalbseiteIcon,
     VollbildIcon, VollbildVerlassenIcon,
+    PencilIcon, EraserIcon, UndoIcon, EyeIcon, EyeOffIcon, LinkIcon,
 } from "./Icons";
+import NotizenEbene from "./NotizenEbene";
+import LinksEbene from "./LinksEbene";
 
 const ZOOM_STUFEN = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const RAND = 16;            // Abstand der Seiten zum Rand des Viewers (px)
@@ -23,6 +27,31 @@ const ANSICHTEN = [
 
 // Die gewählte Ansicht merkt sich der Browser – fehlt der Speicher, gibt es den Standard
 const SPEICHER_ANSICHT = 'notenregal.ansicht';
+const SPEICHER_NOTIZEN_SICHTBAR = 'notenregal.notizenSichtbar';
+
+const NOTIZ_FARBEN = [
+    { id: '#1c1f22', label: 'Schwarz' },
+    { id: '#1f3a5f', label: 'Blau' },
+    { id: '#b42318', label: 'Rot' },
+];
+const NOTIZ_STAERKEN = [
+    { wert: 1.5, label: 'Dünn' },
+    { wert: 3, label: 'Mittel' },
+    { wert: 6, label: 'Dick' },
+];
+
+function gespeicherteNotizenSichtbar() {
+    try {
+        return localStorage.getItem(SPEICHER_NOTIZEN_SICHTBAR) !== '0';
+    } catch { /* kein Speicher verfügbar */ }
+    return true;
+}
+
+function speichereNotizenSichtbar(sichtbar) {
+    try {
+        localStorage.setItem(SPEICHER_NOTIZEN_SICHTBAR, sichtbar ? '1' : '0');
+    } catch { /* kein Speicher verfügbar */ }
+}
 
 function gespeicherteAnsicht() {
     try {
@@ -91,6 +120,24 @@ export default function NotenViewer() {
     const [leisteOffen, setLeisteOffen] = useState(false);   // im Vollbild: Leiste kurz eingeblendet
     const [leisteKontakt, setLeisteKontakt] = useState(0);   // startet die Ausblende-Zeit neu
     const [hinweis, setHinweis] = useState(false);
+
+    // Notizen über der PDF
+    const [notizen, setNotizen] = useState([]);
+    const [links, setLinks] = useState([]);
+    const [linkStart, setLinkStart] = useState(null);
+    const [linkHinweis, setLinkHinweis] = useState(null);
+    const [notizenSichtbar, setNotizenSichtbar] = useState(gespeicherteNotizenSichtbar);
+    const [bearbeiten, setBearbeiten] = useState(false);
+    const [werkzeug, setWerkzeug] = useState('stift');       // 'stift' | 'radierer' | 'link'
+    const [notizFarbe, setNotizFarbe] = useState(NOTIZ_FARBEN[0].id);
+    const [notizStaerke, setNotizStaerke] = useState(NOTIZ_STAERKEN[1].wert);
+    const [undoStapel, setUndoStapel] = useState([]);
+    const [notizFehler, setNotizFehler] = useState(null);
+    const [zielPositionVersion, setZielPositionVersion] = useState(0);
+    const tempIdRef = useRef(-1);
+    const linkVerbrauchtRef = useRef(new Set());
+    const navigationsVerlaufRef = useRef([]);
+    const zielPositionRef = useRef(null);
 
     const viewerRef = useRef(null);
     const leisteRef = useRef(null);
@@ -172,6 +219,158 @@ export default function NotenViewer() {
 
         return () => { aktiv = false; };
     }, [noten_id, position]);
+
+    // Notizen und Sprung-Links dieser PDF laden
+    useEffect(() => {
+        let aktiv = true;
+        setNotizen([]);
+        setLinks([]);
+        setUndoStapel([]);
+        setNotizFehler(null);
+        setLinkStart(null);
+        setLinkHinweis(null);
+        linkVerbrauchtRef.current.clear();
+        navigationsVerlaufRef.current = [];
+        if (!noten_id) return;
+
+        getNotizen(noten_id)
+            .then(liste => { if (aktiv) setNotizen(liste); })
+            .catch(() => { if (aktiv) setNotizFehler('Notizen konnten nicht geladen werden.'); });
+        getNotenLinks(noten_id)
+            .then(liste => { if (aktiv) setLinks(liste); })
+            .catch(() => { if (aktiv) setNotizFehler('Sprung-Links konnten nicht geladen werden.'); });
+
+        return () => { aktiv = false; };
+    }, [noten_id, position]);
+
+    const notizenSichtbarUmschalten = () => {
+        setNotizenSichtbar(s => {
+            const neu = !s;
+            speichereNotizenSichtbar(neu);
+            return neu;
+        });
+    };
+
+    const notizHinzufuegen = useCallback(async (seitenNr, typ, daten) => {
+        if (!noten_id) return;
+        setNotizFehler(null);
+        const tempId = tempIdRef.current--;
+        const vorlaeufig = { notiz_id: tempId, noten_id: Number(noten_id), seite: seitenNr, typ, daten };
+        setNotizen(liste => [...liste, vorlaeufig]);
+
+        try {
+            const gespeichert = await addNotiz(noten_id, { seite: seitenNr, typ, daten });
+            setNotizen(liste => liste.map(x => x.notiz_id === tempId ? gespeichert : x));
+            setUndoStapel(s => [...s, { art: 'hinzugefuegt', notiz: gespeichert }]);
+        } catch {
+            setNotizen(liste => liste.filter(x => x.notiz_id !== tempId));
+            setNotizFehler('Notiz konnte nicht gespeichert werden.');
+        }
+    }, [noten_id]);
+
+    const linkPositionSetzen = useCallback(async (punkt) => {
+        if (!linkStart) {
+            setLinkStart(punkt);
+            setLinkHinweis('Startpunkt gesetzt – blättere zum Ziel und tippe auf die Zielposition.');
+            return;
+        }
+
+        setLinkHinweis('Sprung-Link wird gespeichert …');
+        setNotizFehler(null);
+        try {
+            const neu = await addNotenLink(noten_id, {
+                start_seite: linkStart.seite,
+                start_x: linkStart.x,
+                start_y: linkStart.y,
+                ziel_seite: punkt.seite,
+                ziel_x: punkt.x,
+                ziel_y: punkt.y,
+            });
+            setLinks(liste => [...liste, neu]);
+            setUndoStapel(stapel => [...stapel, { art: 'link-hinzugefuegt', link: neu }]);
+            setLinkStart(null);
+            setLinkHinweis('Sprung-Link gespeichert.');
+        } catch {
+            setNotizFehler('Sprung-Link konnte nicht gespeichert werden.');
+            setLinkHinweis('Speichern fehlgeschlagen – tippe erneut auf die Zielposition.');
+        }
+    }, [linkStart, noten_id]);
+
+    const linkLoeschen = useCallback(async (link) => {
+        setLinks(liste => liste.filter(x => x.link_id !== link.link_id));
+        try {
+            await deleteNotenLink(link.link_id);
+            setUndoStapel(stapel => [...stapel, { art: 'link-geloescht', link }]);
+        } catch {
+            setLinks(liste => [...liste, link]);
+            setNotizFehler('Sprung-Link konnte nicht gelöscht werden.');
+        }
+    }, []);
+
+    const notizLoeschen = useCallback(async (notiz) => {
+        setNotizFehler(null);
+        setNotizen(liste => liste.filter(x => x.notiz_id !== notiz.notiz_id));
+        if (notiz.notiz_id < 0) return;
+
+        try {
+            await deleteNotiz(notiz.notiz_id);
+            setUndoStapel(s => [...s, { art: 'geloescht', notiz }]);
+        } catch {
+            setNotizen(liste => [...liste, notiz]);
+            setNotizFehler('Notiz konnte nicht gelöscht werden.');
+        }
+    }, []);
+
+    const rueckgaengig = async () => {
+        const aktion = undoStapel.at(-1);
+        if (!aktion || !noten_id) return;
+        setUndoStapel(s => s.slice(0, -1));
+        setNotizFehler(null);
+
+        if (aktion.art === 'hinzugefuegt') {
+            setNotizen(liste => liste.filter(x => x.notiz_id !== aktion.notiz.notiz_id));
+            try {
+                await deleteNotiz(aktion.notiz.notiz_id);
+            } catch {
+                setNotizen(liste => [...liste, aktion.notiz]);
+                setNotizFehler('Rückgängig fehlgeschlagen.');
+            }
+        } else if (aktion.art === 'geloescht') {
+            const { seite: sNr, typ, daten } = aktion.notiz;
+            try {
+                const neu = await addNotiz(noten_id, { seite: sNr, typ, daten });
+                setNotizen(liste => [...liste, neu]);
+            } catch {
+                setNotizFehler('Wiederherstellen fehlgeschlagen.');
+            }
+        } else if (aktion.art === 'link-hinzugefuegt') {
+            setLinks(liste => liste.filter(x => x.link_id !== aktion.link.link_id));
+            linkVerbrauchtRef.current.delete(aktion.link.link_id);
+            try {
+                await deleteNotenLink(aktion.link.link_id);
+            } catch {
+                setLinks(liste => [...liste, aktion.link]);
+                setNotizFehler('Rückgängig fehlgeschlagen.');
+            }
+        } else if (aktion.art === 'link-geloescht') {
+            const { link } = aktion;
+            try {
+                const neu = await addNotenLink(noten_id, {
+                    start_seite: link.start_seite,
+                    start_x: link.start_x,
+                    start_y: link.start_y,
+                    ziel_seite: link.ziel_seite,
+                    ziel_x: link.ziel_x,
+                    ziel_y: link.ziel_y,
+                });
+                setLinks(liste => [...liste, neu]);
+            } catch {
+                setNotizFehler('Wiederherstellen fehlgeschlagen.');
+            }
+        }
+    };
+
+    const notizenProSeite = (nr) => notizen.filter(x => x.seite === nr);
 
     // Leere Setlist oder Position außerhalb
     const setlistFehler = setlist && !eintrag
@@ -305,6 +504,53 @@ export default function NotenViewer() {
         setSeite(aktuell);
     };
 
+    const positionAnsteuern = (ziel) => {
+        zielPositionRef.current = {
+            seite: ziel.ziel_seite - 1,
+            x: ziel.ziel_x,
+            y: ziel.ziel_y,
+        };
+        setHalb(false);
+        setSeite(ziel.ziel_seite - 1);
+        setZielPositionVersion(v => v + 1);
+    };
+
+    useLayoutEffect(() => {
+        const ziel = zielPositionRef.current;
+        if (!ziel) return;
+        if (ansicht !== 'scrollen') {
+            zielPositionRef.current = null;
+            return;
+        }
+        const container = scrollRef.current;
+        const el = seitenRefs.current[ziel.seite];
+        if (!container || !el) return;
+
+        const containerRect = container.getBoundingClientRect();
+        const seiteRect = el.getBoundingClientRect();
+        container.scrollTo({
+            top: container.scrollTop + seiteRect.top - containerRect.top + ziel.y * scale - container.clientHeight * 0.35,
+            left: container.scrollLeft + seiteRect.left - containerRect.left + ziel.x * scale - container.clientWidth * 0.35,
+            behavior: 'smooth',
+        });
+        zielPositionRef.current = null;
+    }, [zielPositionVersion, ansicht, scale]);
+
+    const springeZumLink = (link) => {
+        linkVerbrauchtRef.current.add(link.link_id);
+        navigationsVerlaufRef.current.push({
+            von: seiteRef.current,
+            zu: link.ziel_seite - 1,
+            vonHalb: halb,
+            rueckZiel: {
+                ziel_seite: link.start_seite,
+                ziel_x: link.start_x,
+                ziel_y: link.start_y,
+            },
+        });
+        positionAnsteuern(link);
+    };
+
     // ---------- Blättern ----------
     const amAnfang = seite === 0 && !halb;
     // Doppelseite blättert auch nur um eine Seite, zeigt aber am Ende immer zwei
@@ -312,22 +558,54 @@ export default function NotenViewer() {
 
     const weiter = () => {
         if (n === 0) return;
+        const link = bearbeiten && werkzeug === 'link' ? null : links
+            .filter(x => x.start_seite === seite + 1 && !linkVerbrauchtRef.current.has(x.link_id))
+            .sort((a, b) => a.start_y - b.start_y || a.start_x - b.start_x)[0];
+        if (link) {
+            springeZumLink(link);
+            return;
+        }
         if (amEnde) {
             if (hatNaechstes) navigate(spielUrl(position + 1), { replace: true });
             return;
         }
-        if (ansicht === 'scrollen') {
-            seitenRefs.current[seite + 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else if (ansicht === 'halb' && !halb) {
+        if (ansicht === 'halb' && !halb) {
             setHalb(true);
+            return;
+        }
+        const naechste = seite + 1;
+        navigationsVerlaufRef.current.push({ von: seite, zu: naechste, vonHalb: halb });
+        if (ansicht === 'scrollen') {
+            seitenRefs.current[naechste]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else {
-            setSeite(seite + 1);
+            setSeite(naechste);
             setHalb(false);
         }
     };
 
     const zurueck = () => {
         if (n === 0) return;
+        if (ansicht === 'halb' && halb) {
+            setHalb(false);
+            return;
+        }
+        const letzterWechsel = bearbeiten && werkzeug === 'link'
+            ? null
+            : navigationsVerlaufRef.current.at(-1);
+        if (letzterWechsel?.zu === seite) {
+            navigationsVerlaufRef.current.pop();
+            if (letzterWechsel.rueckZiel) {
+                positionAnsteuern(letzterWechsel.rueckZiel);
+            } else {
+                setSeite(letzterWechsel.von);
+                if (ansicht === 'scrollen') {
+                    seitenRefs.current[letzterWechsel.von]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+            setHalb(Boolean(letzterWechsel.vonHalb));
+            return;
+        }
+        navigationsVerlaufRef.current = [];
         if (amAnfang) {
             if (hatVorheriges) navigate(spielUrl(position - 1), { replace: true, state: { vonHinten: true } });
             return;
@@ -362,7 +640,7 @@ export default function NotenViewer() {
     const handleTaste = (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         const tag = e.target.tagName;
-        if (tag === 'SELECT') return;
+        if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
         const aufBedienelement = tag === 'BUTTON' || tag === 'A';
 
         const vor = ['ArrowRight', 'PageDown'];
@@ -373,14 +651,17 @@ export default function NotenViewer() {
             if (!aufBedienelement) (e.shiftKey ? rueck : vor).push(' ');
         }
 
-        // Esc beendet erst das Vollbild, ein zweites Mal schließt es den Viewer
+        // Esc beendet erst Bearbeiten / Vollbild, ein zweites Mal schließt es den Viewer
         if (e.key === 'Escape') {
-            if (vollbild) vollbildVerlassen(); else schliessen();
+            if (bearbeiten) setBearbeiten(false);
+            else if (vollbild) vollbildVerlassen();
+            else schliessen();
         } else if (vor.includes(e.key)) { e.preventDefault(); weiter(); }
         else if (rueck.includes(e.key)) { e.preventDefault(); zurueck(); }
         else if (e.key === '+' || e.key === '=') zoomen(1);
         else if (e.key === '-') zoomen(-1);
         else if (e.key === 'f' || e.key === 'F') vollbildUmschalten();
+        else if (e.key === 'n' || e.key === 'N') notizenSichtbarUmschalten();
     };
 
     const tastenRef = useRef(handleTaste);
@@ -586,6 +867,36 @@ export default function NotenViewer() {
                     <button
                         type="button"
                         className="btn btn--ghost btn--icon"
+                        onClick={notizenSichtbarUmschalten}
+                        aria-pressed={notizenSichtbar}
+                        aria-label={notizenSichtbar ? 'Notizen ausblenden' : 'Notizen einblenden'}
+                        title={notizenSichtbar ? 'Notizen ausblenden (N)' : 'Notizen einblenden (N)'}
+                    >
+                        {notizenSichtbar ? <EyeIcon /> : <EyeOffIcon />}
+                    </button>
+                    <button
+                        type="button"
+                        className={`btn btn--ghost btn--icon${bearbeiten ? ' viewer__btn--aktiv' : ''}`}
+                        onClick={() => {
+                            const neu = !bearbeiten;
+                            setBearbeiten(neu);
+                            setWerkzeug('stift');
+                            setLinkStart(null);
+                            setLinkHinweis(null);
+                            if (neu && !notizenSichtbar) {
+                                setNotizenSichtbar(true);
+                                speichereNotizenSichtbar(true);
+                            }
+                        }}
+                        aria-pressed={bearbeiten}
+                        aria-label={bearbeiten ? 'Notizen bearbeiten beenden' : 'Notizen bearbeiten'}
+                        title={bearbeiten ? 'Bearbeiten beenden (Esc)' : 'Notizen bearbeiten'}
+                    >
+                        <PencilIcon />
+                    </button>
+                    <button
+                        type="button"
+                        className="btn btn--ghost btn--icon"
                         onClick={vollbildUmschalten}
                         aria-label={vollbild ? 'Vollbild beenden' : 'Vollbild'}
                         title={vollbild ? 'Vollbild beenden (F)' : 'Vollbild (F)'}
@@ -596,9 +907,104 @@ export default function NotenViewer() {
                         ansicht={ansicht}
                         onWaehle={waehleAnsicht}
                         downloadUrl={noten_id ? getNotenUrl(noten_id, true) : undefined}
+                        downloadMitNotizenUrl={noten_id && notizen.length > 0 ? getNotenUrl(noten_id, true, true) : undefined}
                     />
                 </div>
             </header>
+
+            {bearbeiten && (
+                <div className="viewer__notizleiste" role="toolbar" aria-label="Noten-Bearbeitungswerkzeuge">
+                    <button
+                        type="button"
+                        className={`btn btn--ghost btn--icon${werkzeug === 'stift' ? ' viewer__btn--aktiv' : ''}`}
+                        onClick={() => { setWerkzeug('stift'); setLinkStart(null); setLinkHinweis(null); }}
+                        aria-pressed={werkzeug === 'stift'}
+                        aria-label="Stift"
+                        title="Freihand zeichnen"
+                    >
+                        <PencilIcon />
+                    </button>
+                    <button
+                        type="button"
+                        className={`btn btn--ghost btn--icon${werkzeug === 'radierer' ? ' viewer__btn--aktiv' : ''}`}
+                        onClick={() => { setWerkzeug('radierer'); setLinkStart(null); setLinkHinweis(null); }}
+                        aria-pressed={werkzeug === 'radierer'}
+                        aria-label="Radierer"
+                        title="Notiz oder Link löschen"
+                    >
+                        <EraserIcon />
+                    </button>
+                    <button
+                        type="button"
+                        className={`btn btn--ghost btn--icon${werkzeug === 'link' ? ' viewer__btn--aktiv' : ''}`}
+                        onClick={() => {
+                            setWerkzeug(werkzeug === 'link' ? 'stift' : 'link');
+                            if (werkzeug !== 'link') navigationsVerlaufRef.current = [];
+                            setLinkStart(null);
+                            setLinkHinweis(werkzeug === 'link' ? null : 'Tippe auf die Startposition des Sprungs.');
+                        }}
+                        aria-pressed={werkzeug === 'link'}
+                        aria-label="Sprung-Link setzen"
+                        title="Sprung-Link: Start und Ziel auf dem Blatt antippen"
+                    >
+                        <LinkIcon />
+                    </button>
+
+                    <span className="viewer__notiz-trenner" aria-hidden="true" />
+
+                    <div className="viewer__farben" role="group" aria-label="Farbe">
+                        {NOTIZ_FARBEN.map(f => (
+                            <button
+                                key={f.id}
+                                type="button"
+                                className={`viewer__farbe${notizFarbe === f.id ? ' viewer__farbe--aktiv' : ''}`}
+                                style={{ backgroundColor: f.id }}
+                                onClick={() => setNotizFarbe(f.id)}
+                                aria-label={f.label}
+                                aria-pressed={notizFarbe === f.id}
+                                title={f.label}
+                            />
+                        ))}
+                    </div>
+
+                    {werkzeug === 'stift' && (
+                        <>
+                            <span className="viewer__notiz-trenner" aria-hidden="true" />
+                            <div className="viewer__staerken" role="group" aria-label="Strichstärke">
+                                {NOTIZ_STAERKEN.map(st => (
+                                    <button
+                                        key={st.wert}
+                                        type="button"
+                                        className={`viewer__staerke${notizStaerke === st.wert ? ' viewer__staerke--aktiv' : ''}`}
+                                        onClick={() => setNotizStaerke(st.wert)}
+                                        aria-label={st.label}
+                                        aria-pressed={notizStaerke === st.wert}
+                                        title={st.label}
+                                    >
+                                        <span style={{ width: st.wert * 2 + 4, height: st.wert * 2 + 4 }} />
+                                    </button>
+                                ))}
+                            </div>
+                        </>
+                    )}
+
+                    <span className="viewer__notiz-trenner" aria-hidden="true" />
+
+                    <button
+                        type="button"
+                        className="btn btn--ghost btn--icon"
+                        onClick={rueckgaengig}
+                        disabled={undoStapel.length === 0}
+                        aria-label="Rückgängig"
+                        title="Rückgängig"
+                    >
+                        <UndoIcon />
+                    </button>
+                    {werkzeug === 'link' && linkHinweis && (
+                        <span className="viewer__link-hinweis" role="status">{linkHinweis}</span>
+                    )}
+                </div>
+            )}
 
             <div
                 ref={scrollRef}
@@ -609,7 +1015,9 @@ export default function NotenViewer() {
                 onPointerCancel={geblaettert || vollbild ? handlePointerCancel : undefined}
                 tabIndex={0}
             >
-                {(error || setlistFehler) && <p className="alert viewer__meldung" role="alert">{error || setlistFehler}</p>}
+                {(error || setlistFehler || notizFehler) && (
+                    <p className="alert viewer__meldung" role="alert">{error || setlistFehler || notizFehler}</p>
+                )}
                 {!error && !setlistFehler && n === 0 && <p className="viewer__meldung viewer__laden">PDF wird geladen …</p>}
 
                 {n > 0 && !geblaettert && (
@@ -621,6 +1029,20 @@ export default function NotenViewer() {
                                 scale={scale}
                                 nummer={i + 1}
                                 seiteRef={el => { seitenRefs.current[i] = el; }}
+                                notizen={notizenProSeite(i + 1)}
+                                notizenSichtbar={notizenSichtbar}
+                                bearbeiten={bearbeiten}
+                                werkzeug={werkzeug}
+                                farbe={notizFarbe}
+                                staerke={notizStaerke}
+                                onNotizHinzufuegen={notizHinzufuegen}
+                                onNotizLoeschen={notizLoeschen}
+                                links={links}
+                                linksSichtbar={notizenSichtbar}
+                                linkStart={linkStart}
+                                onLinkPosition={linkPositionSetzen}
+                                onLinkSpringen={springeZumLink}
+                                onLinkLoeschen={linkLoeschen}
                             />
                         ))}
                     </div>
@@ -634,6 +1056,20 @@ export default function NotenViewer() {
                         ansicht={ansicht}
                         seite={Math.min(seite, n - 1)}
                         halb={halb}
+                        notizen={notizen}
+                        notizenSichtbar={notizenSichtbar}
+                        bearbeiten={bearbeiten}
+                        werkzeug={werkzeug}
+                        farbe={notizFarbe}
+                        staerke={notizStaerke}
+                        onNotizHinzufuegen={notizHinzufuegen}
+                        onNotizLoeschen={notizLoeschen}
+                        links={links}
+                        linksSichtbar={notizenSichtbar}
+                        linkStart={linkStart}
+                        onLinkPosition={linkPositionSetzen}
+                        onLinkSpringen={springeZumLink}
+                        onLinkLoeschen={linkLoeschen}
                     />
                 )}
             </div>
@@ -661,7 +1097,12 @@ export default function NotenViewer() {
  * und zwar nacheinander. Große Scans brauchen pro Seite mehrere Sekunden; würden alle
  * gleichzeitig angestoßen, käme die gerade gebrauchte Seite erst nach den anderen dran.
  */
-function Buehne({ seiten, scale, ansicht, seite, halb }) {
+function Buehne({
+    seiten, scale, ansicht, seite, halb,
+    notizen, notizenSichtbar, bearbeiten, werkzeug, farbe, staerke,
+    onNotizHinzufuegen, onNotizLoeschen,
+    links, linksSichtbar, linkStart, onLinkPosition, onLinkSpringen, onLinkLoeschen,
+}) {
     const n = seiten.length;
     const [fertig, setFertig] = useState({});   // Seitenindex -> Bild geladen
     const istFertig = (i) => Boolean(fertig[i]);
@@ -714,6 +1155,20 @@ function Buehne({ seiten, scale, ansicht, seite, halb }) {
                     onFertig={meldeFertig}
                     index={s.i}
                     versteckt={s.versteckt}
+                    notizen={notizen.filter(x => x.seite === s.i + 1)}
+                    notizenSichtbar={notizenSichtbar}
+                    bearbeiten={bearbeiten}
+                    werkzeug={werkzeug}
+                    farbe={farbe}
+                    staerke={staerke}
+                    onNotizHinzufuegen={onNotizHinzufuegen}
+                    onNotizLoeschen={onNotizLoeschen}
+                    links={links}
+                    linksSichtbar={linksSichtbar}
+                    linkStart={linkStart}
+                    onLinkPosition={onLinkPosition}
+                    onLinkSpringen={onLinkSpringen}
+                    onLinkLoeschen={onLinkLoeschen}
                     style={{
                         position: 'absolute',
                         top: 0,
@@ -729,7 +1184,7 @@ function Buehne({ seiten, scale, ansicht, seite, halb }) {
 }
 
 // Menü für Ansicht und Download
-function AnsichtMenue({ ansicht, onWaehle, downloadUrl }) {
+function AnsichtMenue({ ansicht, onWaehle, downloadUrl, downloadMitNotizenUrl }) {
     const [offen, setOffen] = useState(false);
     const ref = useRef(null);
     const Aktuell = ANSICHTEN.find(a => a.id === ansicht).Icon;
@@ -792,8 +1247,21 @@ function AnsichtMenue({ ansicht, onWaehle, downloadUrl }) {
                         onClick={() => setOffen(false)}
                     >
                         <DownloadIcon />
-                        <span className="viewer__menue-label">Herunterladen</span>
+                        <span className="viewer__menue-label">
+                            {downloadMitNotizenUrl ? 'Ohne Notizen herunterladen' : 'Herunterladen'}
+                        </span>
                     </a>
+                    {downloadMitNotizenUrl && (
+                        <a
+                            role="menuitem"
+                            href={downloadMitNotizenUrl}
+                            className="viewer__menue-eintrag"
+                            onClick={() => setOffen(false)}
+                        >
+                            <DownloadIcon />
+                            <span className="viewer__menue-label">Mit Notizen herunterladen</span>
+                        </a>
+                    )}
                 </div>
             )}
         </div>
@@ -807,7 +1275,12 @@ function AnsichtMenue({ ansicht, onWaehle, downloadUrl }) {
  *        'warten'     – noch nicht laden (wartet auf andere Seiten)
  * Einmal angefordert, bleibt das Bild stehen – auch wenn die Seite wieder wegscrollt.
  */
-function Seite({ seite, scale, nummer, index, seiteRef, modus = 'beobachten', onFertig, versteckt = false, style }) {
+function Seite({
+    seite, scale, nummer, index, seiteRef, modus = 'beobachten', onFertig, versteckt = false, style,
+    notizen = [], notizenSichtbar = true, bearbeiten = false, werkzeug = 'stift',
+    farbe = '#1c1f22', staerke = 3, onNotizHinzufuegen, onNotizLoeschen,
+    links = [], linksSichtbar = true, linkStart, onLinkPosition, onLinkSpringen, onLinkLoeschen,
+}) {
     const wrapRef = useRef(null);
     const [inSicht, setInSicht] = useState(false);
     const [angefordert, setAngefordert] = useState(false);
@@ -850,6 +1323,33 @@ function Seite({ seite, scale, nummer, index, seiteRef, modus = 'beobachten', on
                     {status === 'fehler' ? `Seite ${nummer} konnte nicht geladen werden.` : `Seite ${nummer} wird vorbereitet …`}
                 </span>
             )}
+            <NotizenEbene
+                seite={seite}
+                scale={scale}
+                nummer={nummer}
+                notizen={notizen}
+                sichtbar={notizenSichtbar}
+                bearbeiten={bearbeiten && werkzeug !== 'link'}
+                werkzeug={werkzeug}
+                farbe={farbe}
+                staerke={staerke}
+                onHinzufuegen={onNotizHinzufuegen}
+                onLoeschen={onNotizLoeschen}
+            />
+            <LinksEbene
+                seite={seite}
+                scale={scale}
+                nummer={nummer}
+                links={links}
+                sichtbar={linksSichtbar}
+                vorschau={linkStart}
+                platzieren={bearbeiten && werkzeug === 'link'}
+                bearbeiten={bearbeiten}
+                radierer={bearbeiten && werkzeug === 'radierer'}
+                onPosition={onLinkPosition}
+                onSpringen={onLinkSpringen}
+                onLoeschen={onLinkLoeschen}
+            />
         </div>
     );
 }

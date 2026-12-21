@@ -265,3 +265,51 @@ export function LogoutIcon(props) {
         </Icon>
     );
 }
+
+export function LinkIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.71-1.71" />
+        </Icon>
+    );
+}
+
+export function EraserIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" />
+            <path d="M22 21H7" />
+            <path d="m5 11 9 9" />
+        </Icon>
+    );
+}
+
+export function UndoIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M9 14 4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+        </Icon>
+    );
+}
+
+export function EyeIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+            <circle cx="12" cy="12" r="3" />
+        </Icon>
+    );
+}
+
+export function EyeOffIcon(props) {
+    return (
+        <Icon {...props}>
+            <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+            <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a18.3 18.3 0 0 1-2.16 3.19" />
+            <path d="M6.61 6.61A18.3 18.3 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+            <path d="m2 2 20 20" />
+        </Icon>
+    );
+}

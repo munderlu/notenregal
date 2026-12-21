@@ -47,6 +47,29 @@ CREATE TABLE IF NOT EXISTS Sitzungen (
     laeuft_ab   TEXT NOT NULL   -- ISO-8601
 );
 
+-- Notizen über einer Noten-PDF (nicht-destruktiv, eine Zeile pro Freihand-Strich).
+-- Koordinaten in daten sind Seitenkoordinaten in PDF-Punkten, Ursprung oben links.
+CREATE TABLE IF NOT EXISTS Notizen (
+    notiz_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    noten_id  INTEGER NOT NULL REFERENCES Noten (noten_id) ON DELETE CASCADE,
+    seite     INTEGER NOT NULL CHECK (seite >= 1),
+    typ       TEXT    NOT NULL CHECK (typ = 'freihand'),
+    daten     TEXT    NOT NULL
+);
+
+-- Interaktive Sprung-Links im Viewer (nicht im PDF-Export).
+-- Koordinaten sind Seitenkoordinaten in PDF-Punkten, Ursprung oben links.
+CREATE TABLE IF NOT EXISTS Links (
+    link_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    noten_id     INTEGER NOT NULL REFERENCES Noten (noten_id) ON DELETE CASCADE,
+    start_seite  INTEGER NOT NULL CHECK (start_seite >= 1),
+    start_x      REAL    NOT NULL,
+    start_y      REAL    NOT NULL,
+    ziel_seite   INTEGER NOT NULL CHECK (ziel_seite >= 1),
+    ziel_x       REAL    NOT NULL,
+    ziel_y       REAL    NOT NULL
+);
+
 -- ============================================================
 -- Beziehungstabellen (n:m)
 -- ============================================================
@@ -105,3 +128,5 @@ CREATE INDEX IF NOT EXISTS idx_freigabe_song_song    ON Freigabe_Song (song_id);
 CREATE INDEX IF NOT EXISTS idx_freigabe_noten_noten  ON Freigabe_Noten (noten_id);
 CREATE INDEX IF NOT EXISTS idx_freigabe_samml_samml  ON Freigabe_Sammlung (sammlung_id);
 CREATE INDEX IF NOT EXISTS idx_freigabe_setl_setl    ON Freigabe_Setlist (setlist_id);
+CREATE INDEX IF NOT EXISTS idx_notizen_noten         ON Notizen (noten_id, seite);
+CREATE INDEX IF NOT EXISTS idx_links_noten           ON Links (noten_id, start_seite);

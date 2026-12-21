@@ -3,6 +3,10 @@ import { getDb } from "../db/index.js";
 import multer from 'multer';
 import { webdavClient, notenPfad, deleteNotenFile } from "../webdav.js";
 import { lokalesPdf, speichereLokal, seitenInfo, seiteFertig, seitenBild, vorbereiten, entferneSeiten } from "../seiten.js";
+import fs from 'node:fs/promises';
+import { validiereNotiz, exportiereMitNotizen } from "../notizen.js";
+import { zeileZuNotiz } from "./notizen_routes.js";
+import { validiereLink } from "./links_routes.js";
 
 export const notenRouter = Router();
 
@@ -35,7 +39,12 @@ notenRouter.get("/:song_id", (req, res) => {
         const { song_id } = req.params;
 
         const noten = db
-            .prepare('SELECT * FROM Noten WHERE song_id = ? ORDER BY instrument')
+            .prepare(`
+                SELECT n.*, (SELECT COUNT(*) FROM Notizen z WHERE z.noten_id = n.noten_id) AS notizen_anzahl
+                FROM Noten n
+                WHERE n.song_id = ?
+                ORDER BY n.instrument
+            `)
             .all(song_id);
 
         res.status(200).json(noten);
@@ -110,18 +119,29 @@ notenRouter.get('/download/:noten_id', async (req, res) => {
 
         // Aus dem lokalen Cache – beim ersten Mal wird das PDF aus dem WebDAV geholt
         const datei = await lokalesPdf(noten.noten_id);
+        const mitNotizen = req.query.notizen === '1';
 
         // Dateiname z. B. „Für Elise - Klavier.pdf“ (Sonderzeichen über filename* nach RFC 5987)
-        const dateiname = `${noten.title} - ${noten.instrument}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+        const zusatz = mitNotizen ? ' (mit Notizen)' : '';
+        const dateiname = `${noten.title} - ${noten.instrument}${zusatz}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
         const asciiName = dateiname.replace(/[^\x20-\x7E]/g, '_');
         const art = req.query.download !== undefined ? 'attachment' : 'inline';
+        const headers = {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `${art}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(dateiname)}`,
+        };
 
-        res.sendFile(datei, {
-            headers: {
-                'Content-Type': 'application/pdf',
-                'Content-Disposition': `${art}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(dateiname)}`,
-            },
-        });
+        if (mitNotizen) {
+            const zeilen = db
+                .prepare('SELECT * FROM Notizen WHERE noten_id = ? ORDER BY seite, notiz_id')
+                .all(noten.noten_id);
+            const original = await fs.readFile(datei);
+            const exportiert = await exportiereMitNotizen(original, zeilen.map(zeileZuNotiz));
+            res.set(headers);
+            return res.send(Buffer.from(exportiert));
+        }
+
+        res.sendFile(datei, { headers });
     } catch (error) {
         console.error('Download-Fehler:', error);
         if (error?.status === 404) {
@@ -207,6 +227,114 @@ notenRouter.get('/:noten_id/seiten', async (req, res) => {
     } catch (error) {
         console.error('Seiten-Fehler:', error);
         res.status(500).json({ error: 'Seiten konnten nicht vorbereitet werden' });
+    }
+});
+
+// ---------------------------------- Notizen über einer PDF -------------------------------------
+
+notenRouter.get('/:noten_id/notizen', (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+
+        const seiteParam = req.query.seite !== undefined ? Number(req.query.seite) : null;
+        if (seiteParam !== null && (!Number.isInteger(seiteParam) || seiteParam < 1)) {
+            return res.status(400).json({ error: 'Ungültige Seitenzahl.' });
+        }
+
+        const db = getDb();
+        const rows = seiteParam !== null
+            ? db.prepare('SELECT * FROM Notizen WHERE noten_id = ? AND seite = ? ORDER BY notiz_id').all(noten_id, seiteParam)
+            : db.prepare('SELECT * FROM Notizen WHERE noten_id = ? ORDER BY seite, notiz_id').all(noten_id);
+
+        res.status(200).json(rows.map(zeileZuNotiz));
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Datenbankfehler' });
+    }
+});
+
+notenRouter.post('/:noten_id/notizen', (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+
+        const seite = Number(req.body?.seite);
+        if (!Number.isInteger(seite) || seite < 1 || seite > 2000) {
+            return res.status(400).json({ error: 'Ungültige Seitenzahl.' });
+        }
+
+        const ergebnis = validiereNotiz(req.body);
+        if (ergebnis.error) {
+            return res.status(400).json({ error: ergebnis.error });
+        }
+
+        const db = getDb();
+        const info = db
+            .prepare('INSERT INTO Notizen (noten_id, seite, typ, daten) VALUES (?, ?, ?, ?)')
+            .run(noten_id, seite, ergebnis.typ, JSON.stringify(ergebnis.daten));
+
+        const neu = db.prepare('SELECT * FROM Notizen WHERE notiz_id = ?').get(info.lastInsertRowid);
+        res.status(201).json(zeileZuNotiz(neu));
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Datenbankfehler' });
+    }
+});
+
+// ---------------------------------- Sprung-Links im Viewer -------------------------------------
+
+notenRouter.get('/:noten_id/links', (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+
+        const rows = getDb()
+            .prepare('SELECT * FROM Links WHERE noten_id = ? ORDER BY start_seite, start_y, start_x, link_id')
+            .all(noten_id);
+
+        res.status(200).json(rows);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Datenbankfehler' });
+    }
+});
+
+notenRouter.post('/:noten_id/links', (req, res) => {
+    const noten_id = Number(req.params.noten_id);
+    try {
+        if (!findeNoten(noten_id)) {
+            return res.status(404).json({ error: 'Noten nicht gefunden' });
+        }
+
+        const link = validiereLink(req.body);
+        if (link.error) {
+            return res.status(400).json({ error: link.error });
+        }
+
+        const db = getDb();
+        const info = db
+            .prepare(`
+                INSERT INTO Links (noten_id, start_seite, start_x, start_y, ziel_seite, ziel_x, ziel_y)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `)
+            .run(
+                noten_id,
+                link.start_seite, link.start_x, link.start_y,
+                link.ziel_seite, link.ziel_x, link.ziel_y,
+            );
+
+        const neu = db.prepare('SELECT * FROM Links WHERE link_id = ?').get(info.lastInsertRowid);
+        res.status(201).json(neu);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Datenbankfehler' });
     }
 });
 

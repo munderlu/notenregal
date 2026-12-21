@@ -280,8 +280,12 @@ export async function getNoten(song_id) {
 }
 
 // URL zum Anzeigen (inline) bzw. Herunterladen (download = true) einer PDF
-export function getNotenUrl(noten_id, download = false) {
-    return `/api/noten/download/${noten_id}${download ? '?download' : ''}`;
+export function getNotenUrl(noten_id, download = false, mitNotizen = false) {
+    const params = new URLSearchParams();
+    if (download) params.set('download', '');
+    if (mitNotizen) params.set('notizen', '1');
+    const query = params.toString();
+    return `/api/noten/download/${noten_id}${query ? `?${query}` : ''}`;
 }
 
 export async function updateNoten(noten_id, values) {
@@ -459,4 +463,57 @@ export async function getNotenSeiten(noten_id) {
 // Bild einer Seite (wird bei Bedarf auf dem Server erzeugt)
 export function getSeitenBildUrl(noten_id, nr) {
     return `/api/noten/${noten_id}/seiten/${nr}`;
+}
+
+// ------------------------------ Notizen -----------------------------------------------
+
+export async function getNotizen(noten_id) {
+    const response = await apiFetch(`/api/noten/${noten_id}/notizen`);
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+    return await response.json();
+}
+
+export async function addNotiz(noten_id, notiz) {
+    const response = await apiFetch(`/api/noten/${noten_id}/notizen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(notiz),
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+    return await response.json();
+}
+
+export async function deleteNotiz(notiz_id) {
+    const response = await apiFetch(`/api/notizen/${notiz_id}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+}
+
+// Positions-Links zwischen zwei Stellen in einer Note
+export async function getNotenLinks(noten_id) {
+    const response = await apiFetch(`/api/noten/${noten_id}/links`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+}
+
+export async function addNotenLink(noten_id, link) {
+    const response = await apiFetch(`/api/noten/${noten_id}/links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(link),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+}
+
+export async function deleteNotenLink(link_id) {
+    const response = await apiFetch(`/api/links/${link_id}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
 }

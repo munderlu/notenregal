@@ -36,7 +36,7 @@ export default function SongNoten({ song_id }) {
     const handleUpdateNoten = async (noten_id, values) => {
         const updated = await updateNoten(noten_id, values);
 
-        setNoten(prev => sortNoten(prev.map(n => n.noten_id === noten_id ? updated : n)));
+        setNoten(prev => sortNoten(prev.map(n => n.noten_id === noten_id ? { ...n, ...updated } : n)));
     };
 
     const handleDeleteNoten = async (noten_id) => {
@@ -67,11 +67,22 @@ export default function SongNoten({ song_id }) {
                                 <span className="noten__instrument">{n.instrument}</span>
                             </Link>
                             <div className="noten__aktionen">
+                                {n.notizen_anzahl > 0 && (
+                                    <a
+                                        href={getNotenUrl(n.noten_id, true, true)}
+                                        className="btn btn--ghost btn--with-icon noten__download-notizen"
+                                        aria-label={`Noten für ${n.instrument} mit Notizen herunterladen`}
+                                        title="Mit Notizen herunterladen"
+                                    >
+                                        <DownloadIcon />
+                                        <span>Mit Notizen</span>
+                                    </a>
+                                )}
                                 <a
                                     href={getNotenUrl(n.noten_id, true)}
                                     className="btn btn--ghost btn--icon"
                                     aria-label={`Noten für ${n.instrument} herunterladen`}
-                                    title="Herunterladen"
+                                    title={n.notizen_anzahl > 0 ? 'Ohne Notizen herunterladen' : 'Herunterladen'}
                                 >
                                     <DownloadIcon />
                                 </a>
