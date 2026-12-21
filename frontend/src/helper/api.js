@@ -1,6 +1,47 @@
+// Callback, der bei HTTP 401 (Sitzung abgelaufen) aufgerufen wird.
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+    unauthorizedHandler = fn;
+}
+
+async function apiFetch(url, options) {
+    const response = await fetch(url, options);
+    if (response.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler();
+    }
+    return response;
+}
+
+// ------------------------------ Auth --------------------------------------------------
+
+export async function getAuthStatus() {
+    const response = await fetch('/api/auth/ich');
+    return response.ok;
+}
+
+export async function login(passwort) {
+    const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passwort }),
+    });
+
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${response.status}`);
+    }
+
+    return await response.json();
+}
+
+export async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+}
+
 export async function getAllSongs() {
     try {
-        const response = await fetch(`/api/songs`);
+        const response = await apiFetch(`/api/songs`);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
@@ -16,7 +57,7 @@ export async function getAllSongs() {
 
 export async function getAllSammlungen() {
     try {
-        const response = await fetch(`/api/sammlungen`);
+        const response = await apiFetch(`/api/sammlungen`);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
@@ -34,7 +75,7 @@ export async function getAllSammlungen() {
 
 export async function getSongDetails(song_id) {
     try {
-        const response = await fetch(`/api/songs/${song_id}`);
+        const response = await apiFetch(`/api/songs/${song_id}`);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`)
@@ -49,7 +90,7 @@ export async function getSongDetails(song_id) {
 
 export async function addSong(values) {
     try {
-        const response = await fetch('/api/songs', {
+        const response = await apiFetch('/api/songs', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -69,7 +110,7 @@ export async function addSong(values) {
 
 export async function deleteSong(song_id) {
     try {
-        const response = await fetch(`/api/songs/${song_id}`, {
+        const response = await apiFetch(`/api/songs/${song_id}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -84,7 +125,7 @@ export async function deleteSong(song_id) {
 }
 export async function updateSong(song_id, values) {
     try {
-        const response = await fetch(`/api/songs/${song_id}`, {
+        const response = await apiFetch(`/api/songs/${song_id}`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -106,7 +147,7 @@ export async function updateSong(song_id, values) {
 
 export async function getSammlungDetails(sammlung_id) {
     try {
-        const response = await fetch(`/api/sammlungen/${sammlung_id}`);
+        const response = await apiFetch(`/api/sammlungen/${sammlung_id}`);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`)
@@ -121,7 +162,7 @@ export async function getSammlungDetails(sammlung_id) {
 
 export async function addSammlung(values) {
     try {
-        const response = await fetch('/api/sammlungen', {
+        const response = await apiFetch('/api/sammlungen', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -141,7 +182,7 @@ export async function addSammlung(values) {
 
 export async function deleteSammlung(sammlung_id) {
     try {
-        const response = await fetch(`/api/sammlungen/${sammlung_id}`, {
+        const response = await apiFetch(`/api/sammlungen/${sammlung_id}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -156,7 +197,7 @@ export async function deleteSammlung(sammlung_id) {
 }
 export async function updateSammlung(sammlung_id, values) {
     try {
-        const response = await fetch(`/api/sammlungen/${sammlung_id}`, {
+        const response = await apiFetch(`/api/sammlungen/${sammlung_id}`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -178,7 +219,7 @@ export async function updateSammlung(sammlung_id, values) {
 
 export async function addSongToSammlung(song_id, sammlung_id) {
     try {
-        const response = await fetch(`/api/sammlungen/${sammlung_id}/songs/${song_id}`, {
+        const response = await apiFetch(`/api/sammlungen/${sammlung_id}/songs/${song_id}`, {
             method: 'PUT',
         });
         if (!response.ok) {
@@ -192,7 +233,7 @@ export async function addSongToSammlung(song_id, sammlung_id) {
 
 export async function deleteSongFromSammlung(song_id, sammlung_id) {
     try {
-        const response = await fetch(`/api/sammlungen/${sammlung_id}/songs/${song_id}`, {
+        const response = await apiFetch(`/api/sammlungen/${sammlung_id}/songs/${song_id}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -208,7 +249,7 @@ export async function deleteSongFromSammlung(song_id, sammlung_id) {
 
 export async function uploadNoten(song_id, formData) {
     try {
-        const response = await fetch(`/api/noten/upload/${song_id}`, {
+        const response = await apiFetch(`/api/noten/upload/${song_id}`, {
             method: 'POST',
             body: formData // Kein Header für Content-Type manuell setzen!
         });
@@ -225,7 +266,7 @@ export async function uploadNoten(song_id, formData) {
 
 export async function getNoten(song_id) {
     try {
-        const response = await fetch(`/api/noten/${song_id}`);
+        const response = await apiFetch(`/api/noten/${song_id}`);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`)
@@ -245,7 +286,7 @@ export function getNotenUrl(noten_id, download = false) {
 
 export async function updateNoten(noten_id, values) {
     try {
-        const response = await fetch(`/api/noten/${noten_id}`, {
+        const response = await apiFetch(`/api/noten/${noten_id}`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -265,7 +306,7 @@ export async function updateNoten(noten_id, values) {
 
 export async function deleteNoten(noten_id) {
     try {
-        const response = await fetch(`/api/noten/${noten_id}`, {
+        const response = await apiFetch(`/api/noten/${noten_id}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -281,7 +322,7 @@ export async function deleteNoten(noten_id) {
 
 export async function getAlleNoten() {
     try {
-        const response = await fetch('/api/noten');
+        const response = await apiFetch('/api/noten');
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
@@ -297,7 +338,7 @@ export async function getAlleNoten() {
 
 export async function getAllSetlisten() {
     try {
-        const response = await fetch('/api/setlisten');
+        const response = await apiFetch('/api/setlisten');
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
@@ -311,7 +352,7 @@ export async function getAllSetlisten() {
 
 export async function getSetlistDetails(setlist_id) {
     try {
-        const response = await fetch(`/api/setlisten/${setlist_id}`);
+        const response = await apiFetch(`/api/setlisten/${setlist_id}`);
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
@@ -325,7 +366,7 @@ export async function getSetlistDetails(setlist_id) {
 
 export async function addSetlist(values) {
     try {
-        const response = await fetch('/api/setlisten', {
+        const response = await apiFetch('/api/setlisten', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -345,7 +386,7 @@ export async function addSetlist(values) {
 
 export async function updateSetlist(setlist_id, values) {
     try {
-        const response = await fetch(`/api/setlisten/${setlist_id}`, {
+        const response = await apiFetch(`/api/setlisten/${setlist_id}`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -365,7 +406,7 @@ export async function updateSetlist(setlist_id, values) {
 
 export async function deleteSetlist(setlist_id) {
     try {
-        const response = await fetch(`/api/setlisten/${setlist_id}`, {
+        const response = await apiFetch(`/api/setlisten/${setlist_id}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -382,7 +423,7 @@ export async function deleteSetlist(setlist_id) {
 // Speichert die komplette Reihenfolge einer Setlist und liefert die Einträge zurück
 export async function saveSetlistEintraege(setlist_id, noten_ids) {
     try {
-        const response = await fetch(`/api/setlisten/${setlist_id}/eintraege`, {
+        const response = await apiFetch(`/api/setlisten/${setlist_id}/eintraege`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -403,7 +444,7 @@ export async function saveSetlistEintraege(setlist_id, noten_ids) {
 // Seiten einer Note für den Viewer: [{ nr, breite, hoehe, fertig }] (Größe in PDF-Punkten)
 export async function getNotenSeiten(noten_id) {
     try {
-        const response = await fetch(`/api/noten/${noten_id}/seiten`);
+        const response = await apiFetch(`/api/noten/${noten_id}/seiten`);
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }

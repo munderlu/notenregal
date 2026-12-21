@@ -1,9 +1,13 @@
 // backend/src/index.js
+import 'dotenv/config';
 import { app } from "./app.js";
 import { getDb } from "./db/index.js";
+import { abgelaufeneSitzungenLoeschen } from "./auth.js";
 import { pruefeWerkzeuge, vorbereiten, aufraeumen } from "./seiten.js";
 
 const port = process.env.PORT || 3000;
+
+abgelaufeneSitzungenLoeschen();
 
 app.listen(port, () => {
     console.log(`Notenregal-Backend läuft auf http://localhost:${port}`);

@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS Freigaben (
     link         TEXT NOT NULL UNIQUE   -- zufälliges Token für die öffentliche URL
 );
 
+-- Angemeldete Sitzungen (gespeichert wird nur der SHA-256-Hash des Session-Cookies).
+CREATE TABLE IF NOT EXISTS Sitzungen (
+    token_hash  TEXT PRIMARY KEY,
+    erstellt    TEXT NOT NULL,  -- ISO-8601
+    laeuft_ab   TEXT NOT NULL   -- ISO-8601
+);
+
 -- ============================================================
 -- Beziehungstabellen (n:m)
 -- ============================================================

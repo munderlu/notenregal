@@ -1,6 +1,19 @@
-import { NavLink } from 'react-router-dom';
+import { useContext } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { AppContext } from './AppContext';
+import { logout } from '../helper/api';
+import { LogoutIcon } from './Icons';
 
 export default function Header() {
+    const { setAngemeldet } = useContext(AppContext);
+    const navigate = useNavigate();
+
+    async function handleLogout() {
+        await logout();
+        setAngemeldet(false);
+        navigate('/login', { replace: true });
+    }
+
     return (
         <header className="site-header">
             <div className="site-header__inner">
@@ -8,13 +21,25 @@ export default function Header() {
                     <span className="brand__icon" aria-hidden="true">𝄞</span>
                     <span className="brand__name">Notenregal</span>
                 </NavLink>
-                <nav className="main-nav" aria-label="Hauptnavigation">
-                    <ul>
-                        <li><NavLink to="/songs">Songs</NavLink></li>
-                        <li><NavLink to="/sammlungen">Sammlungen</NavLink></li>
-                        <li><NavLink to="/setlisten">Setlisten</NavLink></li>
-                    </ul>
-                </nav>
+                <div className="site-header__right">
+                    <nav className="main-nav" aria-label="Hauptnavigation">
+                        <ul>
+                            <li><NavLink to="/songs">Songs</NavLink></li>
+                            <li><NavLink to="/sammlungen">Sammlungen</NavLink></li>
+                            <li><NavLink to="/setlisten">Setlisten</NavLink></li>
+                        </ul>
+                    </nav>
+                    <button
+                        type="button"
+                        className="logout-btn"
+                        onClick={handleLogout}
+                        aria-label="Abmelden"
+                        title="Abmelden"
+                    >
+                        <LogoutIcon size={16} />
+                        <span className="logout-btn__label">Abmelden</span>
+                    </button>
+                </div>
             </div>
         </header>
     );

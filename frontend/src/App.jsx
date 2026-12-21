@@ -7,20 +7,42 @@ import SongDetails from './components/SongDetails'
 import SammlungDetails from './components/SammlungDetails'
 import Setlisten from './components/Setlisten'
 import SetlistDetails from './components/SetlistDetails'
-import { AppProvider } from './components/AppContext'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { lazy, Suspense } from 'react'
+import Login from './components/Login'
+import { AppContext, AppProvider } from './components/AppContext'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useContext } from 'react'
 
 // Der Viewer wird erst beim Öffnen geladen
 const NotenViewer = lazy(() => import('./components/NotenViewer'))
+
+function GeschuetzterBereich() {
+    const { angemeldet } = useContext(AppContext)
+    const location = useLocation()
+
+    // Solange /api/auth/ich noch läuft, nichts anzeigen (kein Aufblitzen von /login).
+    if (angemeldet === null) return null
+
+    if (!angemeldet) {
+        return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />
+    }
+
+    return (
+        <>
+            <Header />
+            <main className="page">
+                <Outlet />
+            </main>
+        </>
+    )
+}
 
 function App() {
     return (
         <AppProvider>
             <BrowserRouter>
-                <Header />
-                <main className="page">
-                    <Routes>
+                <Routes>
+                    <Route path="/login" element={<Login />} />
+                    <Route element={<GeschuetzterBereich />}>
                         <Route path="/" element={<Start />} />
                         <Route path="/songs" element={<Songs />} />
                         <Route path="/sammlungen" element={<Sammlungen />} />
@@ -30,8 +52,8 @@ function App() {
                         <Route path="/setlisten" element={<Setlisten />} />
                         <Route path="/setlisten/:setlist_id" element={<SetlistDetails />} />
                         <Route path="/setlisten/:setlist_id/spielen/:position" element={<Suspense fallback={null}><NotenViewer /></Suspense>} />
-                    </Routes>
-                </main>
+                    </Route>
+                </Routes>
             </BrowserRouter>
         </AppProvider>
     )
