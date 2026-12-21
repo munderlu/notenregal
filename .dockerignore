@@ -4,5 +4,5 @@
 backend/data
 frontend/dist
 data
-.env
-.env.*
+**/.env
+**/.env.*

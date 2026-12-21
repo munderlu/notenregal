@@ -107,10 +107,10 @@ Frontend und Backend werden mit Docker Compose gebaut und gestartet. Das Backend
 
 ### Einrichten
 
-1. Umgebungsdatei anlegen und die WebDAV-Werte eintragen:
+1. Backend-Umgebungsdatei anlegen und die WebDAV-Werte eintragen:
 
    ```sh
-   cp .env.example .env
+   cp backend/.env.example backend/.env
    ```
 
 2. Den Login-Passwort-Hash erzeugen. Das geht lokal nach `npm ci` mit `npm --workspace=backend run passwort-hash` oder direkt mit dem gebauten Backend-Container:
@@ -120,7 +120,7 @@ Frontend und Backend werden mit Docker Compose gebaut und gestartet. Das Backend
    docker compose run --rm --no-deps backend node backend/src/scripts/passwort-hash.js
    ```
 
-   Den ausgegebenen `ADMIN_PASSWORT_HASH` in `.env` eintragen. Den Hash in einfache Anführungszeichen setzen, z. B. `ADMIN_PASSWORT_HASH='$2b$10$…'`.
+   Den ausgegebenen `ADMIN_PASSWORT_HASH` in `backend/.env` eintragen. Den Hash in einfache Anführungszeichen setzen, z. B. `ADMIN_PASSWORT_HASH='$2b$10$…'`.
 
 3. Datenverzeichnis vorbereiten. Der Container läuft als Benutzer mit UID 1000:
 
