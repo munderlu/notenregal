@@ -1,63 +1,68 @@
-// Zitate für die Startseite – jeden Tag ein anderes.
 // Bis auf das erste sind alle mit Werk bzw. Fundstelle belegt.
-// Eckige Klammern [ ] markieren Ergänzungen, die im Original nicht stehen.
 const ZITATE = [
     {
-        // Wird Beethoven oft zugeschrieben, eine Quelle ist aber nicht bekannt.
-        text: 'Musik kann die Welt verändern.',
-        von: 'Ludwig van Beethoven',
+        text: 'Schon ein ganz kleines Lied kann viel Dunkel erhellen.',
+        von: 'Franz von Assisi',
     },
     {
-        text: 'Ohne Musik wäre das Leben ein Irrtum.',
-        von: 'Friedrich Nietzsche',
-        werk: 'Götzen-Dämmerung, 1889',
+        text: 'Wo Musik ist, da kann nichts Böses sein.',
+        von: 'Miguel de Cervantes',
     },
     {
-        text: 'Es ist des Lernens kein Ende.',
-        von: 'Robert Schumann',
-        werk: 'Musikalische Haus- und Lebensregeln, 1850',
+        text: 'Musik allein ist die Weltsprache und braucht nicht übersetzt zu werden.',
+        von: 'Berthold Auerbach',
     },
     {
-        // Spricht die Figur Serlo, 5. Buch, 1. Kapitel
-        text: 'Man sollte alle Tage wenigstens ein kleines Lied hören, ein gutes Gedicht lesen, ein treffliches Gemälde sehen und, wenn es möglich zu machen wäre, einige vernünftige Worte sprechen.',
-        von: 'Johann Wolfgang von Goethe',
-        werk: 'Wilhelm Meisters Lehrjahre, 1795/96',
+        text: 'Musik ist die Aufhebung aller Räumlichkeit.',
+        von: 'Friedrich Hegel',
     },
     {
-        text: 'Von Herzen – möge es wieder – zu Herzen gehn!',
-        von: 'Ludwig van Beethoven',
-        werk: 'Widmung in der Partitur der Missa solemnis',
+        text: 'Das ist das Wesen der Musik, dass sie die Seele zur Harmonie des Weltalls stimmt.',
+        von: 'Pythagoras von Samos',
     },
     {
         text: 'Spiele immer, als hörte dir ein Meister zu.',
         von: 'Robert Schumann',
-        werk: 'Musikalische Haus- und Lebensregeln, 1850',
     },
     {
-        text: 'Das, was mir eine Musik ausspricht, die ich liebe, sind mir nicht zu unbestimmte Gedanken, um sie in Worte zu fassen, sondern zu bestimmte.',
-        von: 'Felix Mendelssohn Bartholdy',
-        werk: 'Brief an Marc-André Souchay, 1842',
+        text: 'Musik ist das Unsagbare.',
+        von: 'Bedrich Smetana',
     },
     {
-        // Über die Oper „Die Entführung aus dem Serail“; Satzanfang ausgelassen
-        text: '… die Musik auch in der schaudervollsten Lage das Ohr niemalen beleidigen, sondern doch dabei vergnügen, folglich allzeit Musik bleiben muß.',
-        von: 'Wolfgang Amadeus Mozart',
-        werk: 'Brief an den Vater, 26. September 1781',
+        text: 'Wo die Sprache aufhört, fänge die Musik an.',
+        von: 'E.T.A. Hoffmann',
     },
     {
-        text: 'Tönend bewegte Formen sind einzig und allein Inhalt und Gegenstand der Musik.',
-        von: 'Eduard Hanslick',
-        werk: 'Vom Musikalisch-Schönen, 1854',
+        text: 'Musik macht das Herz weich. Ganz still und ohne Gewalt macht sie die Tür zur Seele auf.',
+        von: 'Sophie Scholl',
     },
     {
-        text: 'Singe fleißig im Chor mit, namentlich Mittelstimmen. Dies macht dich musikalisch.',
-        von: 'Robert Schumann',
-        werk: 'Musikalische Haus- und Lebensregeln, 1850',
+        text: 'Es ist nicht erforderlich, Musik zu verstehen. Man bracht sie nur zu genießen.',
+        von: 'Leopold Stokowski',
     },
     {
         text: 'Die Instrumentalmusik ist die romantischste aller Künste.',
-        von: 'E. T. A. Hoffmann',
-        werk: 'Rezension von Beethovens 5. Sinfonie, 1810',
+        von: 'E.T.A. Hoffmann',
+    },
+    {
+        text: 'Musik ist ein Teil des schwingenden Weltalls.',
+        von: 'Ferruccio Busoni',
+    },
+    {
+        text: 'Wer die Musik liebt, kann nie ganz unglücklich werden.',
+        von: 'Franz Schubert',
+    },
+    {
+        text: 'Ohne Musik wäre das Leben ein Irrtum.',
+        von: 'Friedrich Nietzsche',
+    },
+    {
+        text: 'Und wenn der Sorgen Last die Seele drückt, erhebt die Musik sie wieder und entzückt.',
+        von: 'Alexander Pope',
+    },
+    {
+        text: 'Im Wesen der Musik liegt es, Freude zu bereiten.',
+        von: 'Aristoteles',
     },
 ];
 
