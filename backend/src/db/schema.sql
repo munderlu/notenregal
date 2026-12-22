@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS Freigaben (
     freigabe_id  INTEGER PRIMARY KEY AUTOINCREMENT,
     title        TEXT NOT NULL,
     passwort     TEXT,                  -- nur Hash speichern (z. B. bcrypt), NULL = ohne Passwort
-    link         TEXT NOT NULL UNIQUE   -- zufälliges Token für die öffentliche URL
+    link         TEXT NOT NULL UNIQUE   -- SHA-256-Hash des zufälligen URL-Tokens
 );
 
 -- Angemeldete Sitzungen (gespeichert wird nur der SHA-256-Hash des Session-Cookies).
@@ -146,6 +146,14 @@ CREATE TABLE IF NOT EXISTS Freigabe_Setlist (
     freigabe_id  INTEGER NOT NULL REFERENCES Freigaben (freigabe_id) ON DELETE CASCADE,
     setlist_id   INTEGER NOT NULL REFERENCES Setlisten (setlist_id) ON DELETE CASCADE,
     PRIMARY KEY (freigabe_id, setlist_id)
+);
+
+-- Kurzlebiger, auf eine passwortgeschützte Freigabe beschränkter Zugang.
+-- Es wird nur der Hash des zusätzlichen Zugangstokens gespeichert.
+CREATE TABLE IF NOT EXISTS Freigabe_Sitzungen (
+    freigabe_id INTEGER NOT NULL REFERENCES Freigaben (freigabe_id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL PRIMARY KEY,
+    laeuft_ab   TEXT NOT NULL
 );
 
 -- ============================================================

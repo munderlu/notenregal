@@ -28,6 +28,7 @@ export default function Header() {
                             <li><NavLink to="/songs">Songs</NavLink></li>
                             <li><NavLink to="/sammlungen">Sammlungen</NavLink></li>
                             <li><NavLink to="/setlisten">Setlisten</NavLink></li>
+                            <li><NavLink to="/freigaben">Freigaben</NavLink></li>
                             <li><NavLink to="/offline">Offline</NavLink></li>
                         </ul>
                     </nav>

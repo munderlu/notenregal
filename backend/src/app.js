@@ -9,6 +9,7 @@ import { notenRouter } from "./routes/noten_routes.js";
 import { notizenRouter } from "./routes/notizen_routes.js";
 import { linksRouter } from "./routes/links_routes.js";
 import { setlistRouter } from "./routes/setlist_routes.js";
+import { freigabenRouter, publicFreigabenRouter } from "./routes/freigaben_routes.js";
 
 export const app = express();
 
@@ -21,10 +22,12 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/freigaben", publicFreigabenRouter);
 
 // Ab hier nur für angemeldete Nutzer
 app.use(requireAuth);
 
+app.use("/api/freigaben", freigabenRouter);
 app.use("/api/songs", songsRouter);
 app.use("/api/sammlungen", sammlungsRouter);
 app.use("/api/noten", notenRouter);

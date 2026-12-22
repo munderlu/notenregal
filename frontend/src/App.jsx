@@ -11,10 +11,16 @@ import Login from './components/Login'
 import OfflineQueueStatus from './components/OfflineQueueStatus'
 import OfflinePdfViewer from './components/OfflinePdfViewer'
 import { AppContext, AppProvider } from './components/AppContext'
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
 import { useContext } from 'react'
 
 import NotenViewer from './components/NotenViewer'
+import Freigaben, { PublicFreigabe } from './components/Freigaben'
+
+function PublicFreigabeRoute() {
+    const { link } = useParams()
+    return <PublicFreigabe link={link} />
+}
 
 function GeschuetzterBereich() {
     const { angemeldet } = useContext(AppContext)
@@ -43,6 +49,7 @@ function App() {
             <BrowserRouter>
                 <Routes>
                     <Route path="/login" element={<Login />} />
+                    <Route path="/freigabe/:link" element={<PublicFreigabeRoute />} />
                     <Route element={<GeschuetzterBereich />}>
                         <Route path="/" element={<Start />} />
                         <Route path="/songs" element={<Songs />} />
@@ -55,6 +62,7 @@ function App() {
                         <Route path="/setlisten/:setlist_id/spielen/:position" element={<NotenViewer />} />
                         <Route path="/offline" element={<OfflineQueueStatus />} />
                         <Route path="/offline/pdf/:operationId" element={<OfflinePdfViewer />} />
+                        <Route path="/freigaben" element={<Freigaben />} />
                     </Route>
                 </Routes>
             </BrowserRouter>
