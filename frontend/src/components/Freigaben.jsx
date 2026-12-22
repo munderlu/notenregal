@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAlleNoten, getAllSammlungen, getAllSetlisten, getAllSongs } from '../helper/api';
+import { DownloadIcon } from './Icons';
 
 async function request(url, options) {
     const response = await fetch(url, options);
@@ -19,8 +20,9 @@ export default function Freigaben() {
     const [auswahl, setAuswahl] = useState({ noten_ids: [], song_ids: [], sammlung_ids: [], setlist_ids: [] });
     const [title, setTitle] = useState('');
     const [passwort, setPasswort] = useState('');
-    const [erstellt, setErstellt] = useState(null);
-    const [erneuert, setErneuert] = useState(null);
+    const [suchbegriff, setSuchbegriff] = useState('');
+    const [linkDialog, setLinkDialog] = useState(null);
+    const [kopiert, setKopiert] = useState(false);
     const [fehler, setFehler] = useState('');
     const [ladend, setLadend] = useState(true);
 
@@ -45,8 +47,7 @@ export default function Freigaben() {
 
     async function erstellen(event) {
         event.preventDefault();
-        setErstellt(null);
-        setErneuert(null);
+        setLinkDialog(null);
         setFehler('');
         try {
             const neu = await request('/api/freigaben', {
@@ -54,8 +55,7 @@ export default function Freigaben() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title, passwort: passwort || undefined, ...auswahl }),
             });
-            setErstellt(`${window.location.origin}${neu.link}`);
-            setErneuert(null);
+            setLinkDialog({ url: `${window.location.origin}${neu.link}`, titel: title });
             setTitle('');
             setPasswort('');
             setAuswahl({ noten_ids: [], song_ids: [], sammlung_ids: [], setlist_ids: [] });
@@ -76,14 +76,23 @@ export default function Freigaben() {
     }
 
     async function linkErneuern(id) {
-        setErstellt(null);
-        setErneuert(null);
+        if (!window.confirm('Der bisherige Link wird sofort ungültig. Möchtest du einen neuen Link erstellen?')) return;
+        setLinkDialog(null);
         try {
             const result = await request(`/api/freigaben/${id}/link`, { method: 'POST' });
-            setErneuert(`${window.location.origin}${result.link}`);
-            setErstellt(null);
+            const freigabe = freigaben.find(item => item.freigabe_id === id);
+            setLinkDialog({ url: `${window.location.origin}${result.link}`, titel: freigabe?.title || 'Freigabe' });
         } catch {
             setFehler('Link konnte nicht erneuert werden.');
+        }
+    }
+
+    async function linkKopieren() {
+        try {
+            await navigator.clipboard.writeText(linkDialog.url);
+            setKopiert(true);
+        } catch {
+            setFehler('Link konnte nicht in die Zwischenablage kopiert werden.');
         }
     }
 
@@ -97,12 +106,21 @@ export default function Freigaben() {
     }
 
     const auswahlAnzahl = Object.values(auswahl).reduce((total, ids) => total + ids.length, 0);
+    const query = suchbegriff.trim().toLocaleLowerCase('de');
     const gruppen = [
+        { field: 'song_ids', key: 'songs', id: 'song_id', label: 'Songs', text: song => [song.title, song.composer].filter(Boolean).join(' — ') },
         { field: 'noten_ids', key: 'noten', id: 'noten_id', label: 'Einzelne Noten', text: note => `${note.title} — ${note.instrument}` },
-        { field: 'song_ids', key: 'songs', id: 'song_id', label: 'Songs (alle verfügbaren Noten)', text: song => song.title },
-        { field: 'sammlung_ids', key: 'sammlungen', id: 'sammlung_id', label: 'Sammlungen', text: collection => collection.name },
-        { field: 'setlist_ids', key: 'setlisten', id: 'setlist_id', label: 'Setlisten', text: setlist => setlist.name },
+        { field: 'sammlung_ids', key: 'sammlungen', id: 'sammlung_id', label: 'Sammlungen & Setlisten' },
     ];
+    const suchtreffer = (key, item) => {
+        if (!query) return true;
+        const searchable = key === 'noten'
+            ? `${item.title} ${item.instrument} ${item.composer || ''}`
+            : key === 'songs'
+                ? `${item.title} ${item.composer || ''}`
+                : item.name;
+        return searchable.toLocaleLowerCase('de').includes(query);
+    };
 
     return (
         <div className="page-stack share-management">
@@ -111,14 +129,6 @@ export default function Freigaben() {
                 <p className="page-count">Nur ansehen und herunterladen</p>
             </div>
             {fehler && <p className="alert" role="alert">{fehler}</p>}
-            {(erstellt || erneuert) && (
-                <div className="alert share-created" role="status">
-                    <span>Neuer Freigabelink: <a href={erstellt || erneuert}>{erstellt || erneuert}</a></span>
-                    <button type="button" className="btn btn--ghost" onClick={() => navigator.clipboard?.writeText(erstellt || erneuert)}>
-                        Link kopieren
-                    </button>
-                </div>
-            )}
             <section className="detail__section">
                 <h2 className="section-title">Neue Freigabe</h2>
                 <form className="share-form" onSubmit={erstellen}>
@@ -131,34 +141,65 @@ export default function Freigaben() {
                         <input type="password" autoComplete="new-password" minLength={8} maxLength={200}
                             value={passwort} onChange={event => setPasswort(event.target.value)} />
                     </label>
-                    <fieldset className="share-notes">
-                        <legend>Freizugebende Inhalte ({auswahlAnzahl} ausgewählt)</legend>
+                    <div className="share-picker">
+                        <div className="share-picker__heading">
+                            <h3>Freizugebende Inhalte</h3>
+                            <span>{auswahlAnzahl} ausgewählt</span>
+                        </div>
+                        <label className="field share-search">
+                            <span className="sr-only">Inhalte suchen</span>
+                            <input type="search" placeholder="Songs, Noten oder Sammlungen suchen"
+                                value={suchbegriff} onChange={event => setSuchbegriff(event.target.value)} />
+                        </label>
                         {gruppen.map(group => (
-                            <fieldset className="share-notes__group" key={group.key}>
-                                <legend>{group.label}</legend>
-                                {quellen[group.key].length ? quellen[group.key].map(item => (
-                                    <label key={item[group.id]} className="share-note">
-                                        <input type="checkbox"
-                                            checked={auswahl[group.field].includes(item[group.id])}
-                                            onChange={() => toggle(group.field, item[group.id])} />
-                                        <span>{group.text(item)}</span>
-                                    </label>
-                                )) : <p className="leer">Keine vorhanden.</p>}
-                            </fieldset>
+                            <details className="share-picker__section" key={group.key} open>
+                                <summary>{group.label}<span>{
+                                    group.key === 'sammlungen'
+                                        ? auswahl.sammlung_ids.length + auswahl.setlist_ids.length
+                                        : auswahl[group.field].length
+                                } ausgewählt</span></summary>
+                                <div className="share-picker__items">
+                                    {quellen[group.key].filter(item => suchtreffer(group.key, item)).length
+                                        ? quellen[group.key].filter(item => suchtreffer(group.key, item)).map(item => (
+                                            <label key={item[group.id]} className="share-note">
+                                                <input type="checkbox"
+                                                    checked={auswahl[group.field].includes(item[group.id])}
+                                                    onChange={() => toggle(group.field, item[group.id])} />
+                                                <span>{group.text?.(item) || item.name}</span>
+                                            </label>
+                                        ))
+                                        : <p className="leer">{query ? 'Keine Treffer.' : 'Keine vorhanden.'}</p>}
+                                </div>
+                                {group.key === 'sammlungen' && (
+                                    <div className="share-picker__setlists">
+                                        <h4>Setlisten <span>{auswahl.setlist_ids.length} ausgewählt</span></h4>
+                                        {quellen.setlisten.filter(item => suchtreffer('setlisten', item)).length
+                                            ? quellen.setlisten.filter(item => suchtreffer('setlisten', item)).map(item => (
+                                                <label key={item.setlist_id} className="share-note">
+                                                    <input type="checkbox" checked={auswahl.setlist_ids.includes(item.setlist_id)}
+                                                        onChange={() => toggle('setlist_ids', item.setlist_id)} />
+                                                    <span>{item.name}</span>
+                                                </label>
+                                            ))
+                                            : <p className="leer">{query ? 'Keine Treffer.' : 'Keine vorhanden.'}</p>}
+                                    </div>
+                                )}
+                            </details>
                         ))}
-                    </fieldset>
+                    </div>
                     <button className="btn btn--primary" disabled={!title.trim() || !auswahlAnzahl}>Freigabe erstellen</button>
                 </form>
             </section>
             <section className="detail__section">
                 <h2 className="section-title">Bestehende Freigaben</h2>
+                <p className="share-expiry-note">Freigabelinks laufen nicht automatisch ab. „Link ersetzen“ macht den bisherigen Link sofort ungültig.</p>
                 {ladend ? <p className="leer">Lädt …</p> : freigaben.length ? (
                     <ul className="share-list">
                         {freigaben.map(item => (
                             <li key={item.freigabe_id} className="share-list__item">
                                 <span><strong>{item.title}</strong><small>{item.anzahl} Noten · {item.passwort_geschuetzt ? 'Passwort geschützt' : 'Ohne Passwort'}</small></span>
                                 <span>
-                                    <button className="btn btn--ghost" type="button" onClick={() => linkErneuern(item.freigabe_id)}>Link erneuern</button>
+                                    <button className="btn btn--ghost" type="button" onClick={() => linkErneuern(item.freigabe_id)}>Link ersetzen</button>
                                     <button className="btn btn--ghost" type="button" onClick={() => entfernen(item.freigabe_id)}>Widerrufen</button>
                                 </span>
                             </li>
@@ -166,6 +207,26 @@ export default function Freigaben() {
                     </ul>
                 ) : <p className="leer">Noch keine Freigaben.</p>}
             </section>
+            {linkDialog && (
+                <div className="share-dialog__backdrop">
+                    <section className="share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
+                        <button className="share-dialog__close" type="button" aria-label="Schließen"
+                            onClick={() => { setLinkDialog(null); setKopiert(false); }}>×</button>
+                        <p className="share-dialog__eyebrow">Freigabe bereit</p>
+                        <h2 id="share-dialog-title">{linkDialog.titel}</h2>
+                        <p>Wer diesen Link hat, kann die freigegebenen Noten ansehen und herunterladen.
+                            Der Link läuft nicht automatisch ab. Du kannst ihn jederzeit widerrufen oder ersetzen.</p>
+                        <a className="share-dialog__url" href={linkDialog.url}>{linkDialog.url}</a>
+                        <div className="share-dialog__actions">
+                            <button type="button" className="btn btn--primary" onClick={linkKopieren}>
+                                {kopiert ? 'Kopiert' : 'Link kopieren'}
+                            </button>
+                            <button type="button" className="btn btn--ghost"
+                                onClick={() => { setLinkDialog(null); setKopiert(false); }}>Fertig</button>
+                        </div>
+                    </section>
+                </div>
+            )}
         </div>
     );
 }
@@ -239,10 +300,26 @@ export function PublicFreigabe({ link }) {
                 <div className="page-stack">
                     <div className="page-head"><h1 className="page-title">{share.title}</h1>
                         <p className="page-count">Geteilte Noten · schreibgeschützt</p></div>
-                    {share.noten.length ? share.noten.map(note => (
-                        <PublicSheet key={note.noten_id} link={link} note={note}
-                            active={active === note.noten_id}
-                            onToggle={() => setActive(current => current === note.noten_id ? null : note.noten_id)} />
+                    {share.noten.length ? Object.values(share.noten.reduce((groups, note) => {
+                        const key = note.song_id;
+                        if (!groups[key]) groups[key] = { song_id: key, title: note.title, composer: note.composer, noten: [] };
+                        groups[key].noten.push(note);
+                        return groups;
+                    }, {})).map(group => (
+                        <section className="public-song" key={group.song_id}>
+                            <header className="public-song__header">
+                                <h2>{group.title}</h2>
+                                {group.composer && <span>{group.composer}</span>}
+                                <small>{group.noten.length} {group.noten.length === 1 ? 'Note' : 'Noten'}</small>
+                            </header>
+                            <div className="public-song__sheets">
+                                {group.noten.map(note => (
+                                    <PublicSheet key={note.noten_id} link={link} note={note}
+                                        active={active === note.noten_id}
+                                        onToggle={() => setActive(current => current === note.noten_id ? null : note.noten_id)} />
+                                ))}
+                            </div>
+                        </section>
                     )) : <p className="leer">Diese Freigabe enthält keine verfügbaren Noten.</p>}
                 </div>
             ) : <p className="leer">Freigabe wird geladen …</p>}
@@ -279,9 +356,16 @@ function PublicSheet({ link, note, active, onToggle }) {
                 <button type="button" className="public-sheet__toggle" onClick={onToggle} aria-expanded={active}>
                     <strong>{note.title}</strong><span>{note.instrument}</span>
                 </button>
-                <div className="public-sheet__actions">
-                    <a className="btn btn--ghost" href={download(false)}>PDF ohne Notizen</a>
-                    <a className="btn btn--ghost" href={download(true)}>PDF mit Notizen</a>
+                <div className="public-sheet__download-group">
+                    <span className="public-sheet__download-label">PDF herunterladen</span>
+                    <div className="public-sheet__actions">
+                        <a className="btn btn--ghost" href={download(false)}>
+                            <DownloadIcon size={16} /> Ohne Notizen
+                        </a>
+                        <a className="btn btn--ghost" href={download(true)}>
+                            <DownloadIcon size={16} /> Mit Notizen
+                        </a>
+                    </div>
                 </div>
             </div>
             {active && <div className="public-sheet__pages">

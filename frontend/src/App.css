@@ -296,29 +296,69 @@ a.btn--primary:hover {
     color: var(--ink);
 }
 
-.share-notes {
+.share-picker {
     display: grid;
     width: min(100%, 50rem);
-    max-height: 22rem;
+    gap: var(--space-3);
+}
+
+.share-picker__heading,
+.share-picker__section summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.share-picker__heading span,
+.share-picker__section summary span {
+    color: var(--graphite);
+    font-size: 0.9rem;
+}
+
+.share-search {
+    width: 100%;
+}
+
+.share-picker__section {
+    overflow: hidden;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.share-picker__section summary {
+    padding: var(--space-3);
+    font-weight: 700;
+    cursor: pointer;
+    list-style-position: inside;
+}
+
+.share-picker__section[open] summary {
+    border-bottom: 1px solid var(--rule);
+}
+
+.share-picker__items,
+.share-picker__setlists {
+    display: grid;
+    max-height: 17rem;
     gap: var(--space-2);
     overflow: auto;
     padding: var(--space-3);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
+}
+
+.share-picker__setlists {
+    border-top: 1px solid var(--rule);
+}
+
+.share-picker__setlists h4 {
+    margin: 0;
 }
 
 .share-note {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-}
-
-.share-notes__group {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-2);
-    border: 0;
-    border-top: 1px solid var(--rule);
 }
 
 .share-list {
@@ -328,7 +368,6 @@ a.btn--primary:hover {
 }
 
 .share-list__item,
-.share-created,
 .public-sheet__head,
 .public-sheet__actions {
     display: flex;
@@ -352,10 +391,111 @@ a.btn--primary:hover {
     color: var(--graphite);
 }
 
-.share-created {
-    border-color: var(--accent);
+.share-expiry-note {
+    color: var(--graphite);
+}
+
+.share-dialog__backdrop {
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    overflow-y: auto;
+    padding: var(--space-4);
+    background: rgb(16 22 32 / 62%);
+}
+
+.share-dialog {
+    position: relative;
+    width: min(100%, 34rem);
+    max-height: min(90vh, 42rem);
+    overflow: auto;
+    padding: clamp(1.25rem, 5vw, 2rem);
+    border: 1px solid var(--rule);
+    border-radius: calc(var(--radius) * 1.5);
     background: var(--surface);
-    color: var(--ink);
+    box-shadow: 0 1.25rem 4rem rgb(0 0 0 / 28%);
+}
+
+.share-dialog__close {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--graphite);
+    font-size: 1.75rem;
+    cursor: pointer;
+}
+
+.share-dialog__eyebrow {
+    margin: 0 2.5rem var(--space-2) 0;
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.share-dialog h2 {
+    margin: 0 2rem var(--space-3) 0;
+    font-size: 1.5rem;
+}
+
+.share-dialog p:not(.share-dialog__eyebrow) {
+    color: var(--graphite);
+    line-height: 1.5;
+}
+
+.share-dialog__url {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    margin: var(--space-4) 0;
+    padding: var(--space-3);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--paper);
+}
+
+.share-dialog__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.public-song {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.public-song__header {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--rule-strong);
+}
+
+.public-song__header h2 {
+    margin: 0;
+    font-size: 1.2rem;
+}
+
+.public-song__header span,
+.public-song__header small {
+    color: var(--graphite);
+}
+
+.public-song__sheets {
+    display: grid;
+    gap: var(--space-2);
 }
 
 .public-share {
@@ -391,6 +531,24 @@ a.btn--primary:hover {
 
 .public-sheet__head {
     padding: var(--space-3) var(--space-4);
+}
+
+.public-sheet__download-group {
+    display: grid;
+    justify-items: end;
+    gap: var(--space-1);
+}
+
+.public-sheet__download-label {
+    color: var(--graphite);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.public-sheet__actions .btn {
+    gap: var(--space-2);
 }
 
 .public-sheet__toggle {
@@ -448,6 +606,56 @@ a.btn--primary:hover {
 }
 
 @media (max-width: 600px) {
+    .site-header__inner {
+        gap: var(--space-2);
+        padding: 0 var(--space-3);
+    }
+
+    .site-header__right {
+        min-width: 0;
+        flex: 1;
+        align-items: center;
+        gap: var(--space-2);
+    }
+
+    .brand {
+        padding: 0.45rem 0;
+    }
+
+    .brand__name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .main-nav {
+        min-width: 0;
+        flex: 1;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .main-nav::-webkit-scrollbar {
+        display: none;
+    }
+
+    .main-nav ul {
+        width: max-content;
+        gap: var(--space-3);
+    }
+
+    .main-nav a {
+        padding: 0.8rem 0;
+        font-size: 0.86rem;
+        white-space: nowrap;
+    }
+
+    .logout-btn {
+        flex-shrink: 0;
+    }
+
     .public-sheet__head,
     .public-sheet__actions {
         justify-content: flex-start;
@@ -457,10 +665,47 @@ a.btn--primary:hover {
         width: 100%;
     }
 
+    .public-sheet__download-group {
+        justify-items: start;
+        width: 100%;
+    }
+
     .public-sheet__actions .btn {
         flex: 1;
         white-space: normal;
         text-align: center;
+    }
+
+    .share-list__item {
+        align-items: flex-start;
+    }
+
+    .share-list__item > span:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+    }
+
+    .share-list__item .btn {
+        flex: 1;
+        padding-inline: var(--space-2);
+        white-space: normal;
+    }
+
+    .share-dialog__backdrop {
+        align-items: end;
+        padding: 0;
+    }
+
+    .share-dialog {
+        width: 100%;
+        max-height: 86dvh;
+        padding: 1.5rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+        border-radius: 1.25rem 1.25rem 0 0;
+    }
+
+    .share-dialog__actions .btn {
+        flex: 1;
     }
 }
 
