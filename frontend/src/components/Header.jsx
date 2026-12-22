@@ -10,6 +10,7 @@ export default function Header() {
 
     async function handleLogout() {
         await logout();
+        localStorage.removeItem('notenregal:offline-authorized');
         setAngemeldet(false);
         navigate('/login', { replace: true });
     }

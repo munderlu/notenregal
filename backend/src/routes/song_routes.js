@@ -48,8 +48,29 @@ songsRouter.put("/:song_id", (req, res) => {
         if (!existingSong) {
             return res.status(404).json({ error: "Song nicht gefunden" });
         }
-        const updateQuery = db.prepare("UPDATE Songs SET title = ?, composer = ? WHERE song_id = ?");
-        updateQuery.run(title ?? existingSong.title, composer ?? existingSong.composer, song_id);
+        const expectedVersion = req.body?.expected_version;
+        if (expectedVersion !== undefined && expectedVersion !== existingSong.version) {
+            return res.status(409).json({
+                error: "Der Song wurde zwischenzeitlich geändert.",
+                currentSong: existingSong,
+            });
+        }
+        const updateQuery = db.prepare(
+            "UPDATE Songs SET title = ?, composer = ?, version = version + 1 WHERE song_id = ? AND version = ?"
+        );
+        const result = updateQuery.run(
+            title ?? existingSong.title,
+            composer ?? existingSong.composer,
+            song_id,
+            existingSong.version,
+        );
+        if (result.changes === 0) {
+            const currentSong = db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(song_id);
+            return res.status(409).json({
+                error: "Der Song wurde zwischenzeitlich geändert.",
+                currentSong,
+            });
+        }
 
         const updatedSong = db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(song_id);
         res.status(200).json(updatedSong);
@@ -97,8 +118,23 @@ songsRouter.delete("/:song_id", async (req, res) => {
 
 songsRouter.get("/:song_id", (req, res) => {
     try {
-        const { song_id } = req.params;
+        const { song_id: identifier } = req.params;
         const db = getDb();
+
+        if (!/^\d+$/.test(identifier)) {
+            const songs = db.prepare(`
+                SELECT s.song_id, s.title, s.composer
+                FROM Songs s
+                JOIN Song_Sammlung ss ON ss.song_id = s.song_id
+                JOIN Sammlungen sa ON sa.sammlung_id = ss.sammlung_id
+                WHERE sa.name = ?
+                ORDER BY s.title;
+            `).all(identifier);
+
+            return res.status(200).json(songs);
+        }
+
+        const song_id = identifier;
         const loadedSong = db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(song_id);
 
         if (!loadedSong) {

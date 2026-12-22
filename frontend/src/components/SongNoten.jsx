@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { getNoten, getNotenUrl, updateNoten, deleteNoten } from "../helper/api";
 import UpdateDialogue from "./UpdateDialogue";
 import UploadNoten from "./UploadNoten";
 import { DownloadIcon } from "./Icons";
+import { listOfflineOperations, offlineQueueEvent } from "../helper/offlineQueue";
 
 const notenFields = [
     { name: 'instrument', label: 'Instrument', type: 'text', required: true },
@@ -16,17 +17,32 @@ export default function SongNoten({ song_id }) {
     const [noten, setNoten] = useState([]);
     const [error, setError] = useState(null);
 
-    useEffect(() => {
-        const loadNoten = async () => {
-            try {
-                setNoten(sortNoten(await getNoten(song_id)));
-                setError(null);
-            } catch (err) {
-                setError('Noten konnten nicht geladen werden.');
-            }
-        };
-        loadNoten();
+    const loadNoten = useCallback(async () => {
+        try {
+            const [remoteNoten, operations] = await Promise.all([
+                getNoten(song_id),
+                listOfflineOperations(),
+            ]);
+            const pendingUploads = operations
+                .filter(operation => operation.type === 'upload' && operation.songId === Number(song_id))
+                .map(operation => ({
+                    local_id: operation.id,
+                    song_id: Number(song_id),
+                    instrument: operation.instrument,
+                    pendingOffline: true,
+                }));
+            setNoten(sortNoten([...remoteNoten, ...pendingUploads]));
+            setError(null);
+        } catch (err) {
+            setError('Noten konnten nicht geladen werden.');
+        }
     }, [song_id]);
+
+    useEffect(() => {
+        loadNoten();
+        window.addEventListener(offlineQueueEvent, loadNoten);
+        return () => window.removeEventListener(offlineQueueEvent, loadNoten);
+    }, [loadNoten]);
 
     const handleUploaded = (neueNoten) => {
         setNoten(prev => sortNoten([...prev, neueNoten]));
@@ -57,7 +73,13 @@ export default function SongNoten({ song_id }) {
             {noten.length > 0 ? (
                 <ul className="noten">
                     {noten.map(n => (
-                        <li key={n.noten_id} className="noten__zeile">
+                    <li key={n.noten_id ?? n.local_id} className="noten__zeile">
+                        {n.pendingOffline ? (
+                            <span className="noten__link" aria-label="PDF wartet auf Upload">
+                                <span className="noten__blatt" aria-hidden="true" />
+                                <span className="noten__instrument">{n.instrument} (wartet auf Upload)</span>
+                            </span>
+                        ) : (
                             <Link
                                 to={`/songs/${song_id}/noten/${n.noten_id}`}
                                 className="noten__link"
@@ -66,7 +88,8 @@ export default function SongNoten({ song_id }) {
                                 <span className="noten__blatt" aria-hidden="true" />
                                 <span className="noten__instrument">{n.instrument}</span>
                             </Link>
-                            <div className="noten__aktionen">
+                        )}
+                            {!n.pendingOffline && <div className="noten__aktionen">
                                 {n.notizen_anzahl > 0 && (
                                     <a
                                         href={getNotenUrl(n.noten_id, true, true)}
@@ -99,7 +122,7 @@ export default function SongNoten({ song_id }) {
                                         confirm: `Das PDF für ${n.instrument} wird endgültig gelöscht.`,
                                     }}
                                 />
-                            </div>
+                            </div>}
                         </li>
                     ))}
                 </ul>

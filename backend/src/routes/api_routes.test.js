@@ -51,12 +51,40 @@ describe('Songs-Routen', () => {
         expect(res.body.error).toBeDefined();
     });
 
+    it('PUT /api/songs/:id verweigert veraltete Offline-Änderungen und liefert den aktuellen Stand', async () => {
+        const created = await request(app)
+            .post('/api/songs')
+            .set('Cookie', cookie)
+            .send({ title: 'Ursprünglicher Titel', composer: 'Komponist' });
+
+        const remoteEdit = await request(app)
+            .put(`/api/songs/${created.body.song_id}`)
+            .set('Cookie', cookie)
+            .send({ title: 'Remote-Titel', expected_version: created.body.version });
+        expect(remoteEdit.status).toBe(200);
+        expect(remoteEdit.body.version).toBe(created.body.version + 1);
+
+        const staleEdit = await request(app)
+            .put(`/api/songs/${created.body.song_id}`)
+            .set('Cookie', cookie)
+            .send({ title: 'Offline-Titel', expected_version: created.body.version });
+        expect(staleEdit.status).toBe(409);
+        expect(staleEdit.body.currentSong.title).toBe('Remote-Titel');
+        expect(staleEdit.body.currentSong.version).toBe(remoteEdit.body.version);
+    });
+
     it('GET /api/songs/:sammlung filtert nach Sammlung', async () => {
         const db = getDb();
         const song = await request(app).post('/api/songs').set('Cookie', cookie).send({ title: 'Chorlied' });
         const sammlung = db.prepare('INSERT INTO Sammlungen (name) VALUES (?)').run('Weihnachtschor');
         db.prepare('INSERT INTO Song_Sammlung (song_id, sammlung_id) VALUES (?, ?)')
             .run(song.body.song_id, sammlung.lastInsertRowid);
+
+        const songDetails = await request(app)
+            .get(`/api/songs/${song.body.song_id}`)
+            .set('Cookie', cookie);
+        expect(songDetails.status).toBe(200);
+        expect(songDetails.body.title).toBe('Chorlied');
 
         const inSammlung = await request(app).get('/api/songs/Weihnachtschor').set('Cookie', cookie);
         expect(inSammlung.status).toBe(200);

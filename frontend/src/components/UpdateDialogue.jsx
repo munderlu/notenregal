@@ -64,7 +64,14 @@ export default function UpdateDialogue({
             setIsOpen(false);
         } catch (err) {
             console.error('Error saving values:', err);
-            setError('Speichern hat nicht geklappt. Bitte noch einmal versuchen.');
+            if (err.status === 409 && err.body?.currentSong) {
+                setValues(current => Object.fromEntries(
+                    Object.keys(current).map(key => [key, err.body.currentSong[key] ?? current[key]])
+                ));
+                setError('Der Song wurde online geändert. Die Server-Version wurde geladen; prüfe sie und trage deine Änderung erneut ein.');
+            } else {
+                setError('Speichern hat nicht geklappt. Bitte noch einmal versuchen.');
+            }
         } finally {
             setIsBusy(false);
         }

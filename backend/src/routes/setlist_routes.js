@@ -19,7 +19,7 @@ function ladeEintraege(db, setlist_id) {
     return db.prepare(`
         SELECT ns.position, n.noten_id, n.instrument, s.song_id, s.title, s.composer
         FROM Noten_Setlist ns
-        JOIN Noten n ON n.noten_id = ns.noten_id
+        JOIN Noten n ON n.noten_id = ns.noten_id AND n.upload_state = 'ready'
         JOIN Songs s ON s.song_id = n.song_id
         WHERE ns.setlist_id = ?
         ORDER BY ns.position
@@ -32,9 +32,10 @@ setlistRouter.get("/", (req, res) => {
     try {
         const db = getDb();
         const rows = db.prepare(`
-            SELECT sl.*, COUNT(ns.noten_id) AS anzahl
+            SELECT sl.*, COUNT(n.noten_id) AS anzahl
             FROM Setlisten sl
             LEFT JOIN Noten_Setlist ns ON ns.setlist_id = sl.setlist_id
+            LEFT JOIN Noten n ON n.noten_id = ns.noten_id AND n.upload_state = 'ready'
             GROUP BY sl.setlist_id
             ORDER BY sl.datum IS NULL, sl.datum DESC, sl.name
         `).all();
@@ -150,7 +151,7 @@ setlistRouter.put("/:setlist_id/eintraege", (req, res) => {
             return res.status(404).json({ error: "Setlist nicht gefunden" });
         }
 
-        const pruefeNoten = db.prepare("SELECT 1 FROM Noten WHERE noten_id = ?");
+        const pruefeNoten = db.prepare("SELECT 1 FROM Noten WHERE noten_id = ? AND upload_state = 'ready'");
         const fehlend = [...new Set(noten_ids)].filter(id => !pruefeNoten.get(id));
         if (fehlend.length > 0) {
             return res.status(400).json({ error: `Noten nicht gefunden: ${fehlend.join(', ')}` });

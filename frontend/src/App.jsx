@@ -8,12 +8,12 @@ import SammlungDetails from './components/SammlungDetails'
 import Setlisten from './components/Setlisten'
 import SetlistDetails from './components/SetlistDetails'
 import Login from './components/Login'
+import OfflineQueueStatus from './components/OfflineQueueStatus'
 import { AppContext, AppProvider } from './components/AppContext'
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { lazy, Suspense, useContext } from 'react'
+import { useContext } from 'react'
 
-// Der Viewer wird erst beim Öffnen geladen
-const NotenViewer = lazy(() => import('./components/NotenViewer'))
+import NotenViewer from './components/NotenViewer'
 
 function GeschuetzterBereich() {
     const { angemeldet } = useContext(AppContext)
@@ -30,6 +30,7 @@ function GeschuetzterBereich() {
         <>
             <Header />
             <main className="page">
+                <OfflineQueueStatus />
                 <Outlet />
             </main>
         </>
@@ -47,11 +48,11 @@ function App() {
                         <Route path="/songs" element={<Songs />} />
                         <Route path="/sammlungen" element={<Sammlungen />} />
                         <Route path="/songs/:song_id" element={<SongDetails />} />
-                        <Route path="/songs/:song_id/noten/:noten_id" element={<Suspense fallback={null}><NotenViewer /></Suspense>} />
+                        <Route path="/songs/:song_id/noten/:noten_id" element={<NotenViewer />} />
                         <Route path="/sammlungen/:sammlung_id" element={<SammlungDetails />} />
                         <Route path="/setlisten" element={<Setlisten />} />
                         <Route path="/setlisten/:setlist_id" element={<SetlistDetails />} />
-                        <Route path="/setlisten/:setlist_id/spielen/:position" element={<Suspense fallback={null}><NotenViewer /></Suspense>} />
+                        <Route path="/setlisten/:setlist_id/spielen/:position" element={<NotenViewer />} />
                     </Route>
                 </Routes>
             </BrowserRouter>

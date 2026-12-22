@@ -17,7 +17,7 @@ app.listen(port, () => {
 // Seitenbilder für alle vorhandenen Noten im Hintergrund erzeugen, damit der Viewer
 // sofort fertige Bilder bekommt. Bereits vorhandene Bilder werden übersprungen.
 async function seitenbilderVorbereiten() {
-    const ids = getDb().prepare("SELECT noten_id FROM Noten").all().map(n => n.noten_id);
+    const ids = getDb().prepare("SELECT noten_id FROM Noten WHERE upload_state = 'ready'").all().map(n => n.noten_id);
     await aufraeumen(ids);
     const fehlend = await pruefeWerkzeuge();
     if (fehlend.length > 0) {

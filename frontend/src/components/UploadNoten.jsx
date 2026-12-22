@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useId } from "react";
-import { uploadNoten } from "../helper/api";
+import { isRetryableUploadFailure, uploadNoten } from "../helper/api";
+import { queuePdfUpload } from "../helper/offlineQueue";
 import { UploadIcon } from "./Icons";
 
 // Dialog zum Hochladen einer PDF (Noten für ein Instrument) zu einem Song.
@@ -54,14 +55,33 @@ export default function UploadNoten({ song_id, onUploaded }) {
         // 'pdfFile' muss exakt mit upload.single('pdfFile') im Backend übereinstimmen!
         formData.append('pdfFile', selectedFile);
 
+        const uploadId = crypto.randomUUID();
         setIsUploading(true);
         setStatus('Wird hochgeladen...');
         try {
-            const neueNoten = await uploadNoten(song_id, formData);
+            const neueNoten = await uploadNoten(song_id, formData, uploadId);
             onUploaded?.(neueNoten);
             setIsOpen(false);
         } catch (err) {
-            setStatus('Upload fehlgeschlagen. Bitte erneut versuchen.');
+            if (isRetryableUploadFailure(err)) {
+                try {
+                    const queued = await queuePdfUpload(song_id, instrument.trim(), selectedFile, uploadId);
+                    onUploaded?.({
+                        local_id: queued.id,
+                        song_id: Number(song_id),
+                        instrument: instrument.trim(),
+                        pendingOffline: true,
+                    });
+                    setStatus('Offline gespeichert. Der Upload wird automatisch synchronisiert.');
+                    setIsOpen(false);
+                } catch {
+                    setStatus('Offline-Speichern fehlgeschlagen. Bitte erneut versuchen.');
+                }
+            } else {
+                setStatus(err.status === 401
+                    ? 'Bitte melde dich erneut an. Der Upload wurde nicht gespeichert.'
+                    : 'Upload fehlgeschlagen. Bitte erneut versuchen.');
+            }
         } finally {
             setIsUploading(false);
         }

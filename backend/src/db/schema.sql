@@ -10,15 +10,19 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS Songs (
     song_id   INTEGER PRIMARY KEY AUTOINCREMENT,
     title     TEXT NOT NULL,
-    composer  TEXT
+    composer  TEXT,
+    version   INTEGER NOT NULL DEFAULT 1
 );
 
 -- Eine Note (PDF für ein Instrument) gehört zu genau einem Song.
 CREATE TABLE IF NOT EXISTS Noten (
-    noten_id    INTEGER PRIMARY KEY AUTOINCREMENT,
-    instrument  TEXT NOT NULL,
-    song_id     INTEGER NOT NULL
-                REFERENCES Songs (song_id) ON DELETE CASCADE
+    noten_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrument    TEXT NOT NULL,
+    song_id       INTEGER NOT NULL
+                  REFERENCES Songs (song_id) ON DELETE CASCADE,
+    upload_key    TEXT,
+    upload_hash   TEXT,
+    upload_state  TEXT NOT NULL DEFAULT 'ready'
 );
 
 CREATE TABLE IF NOT EXISTS Sammlungen (

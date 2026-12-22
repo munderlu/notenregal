@@ -17,7 +17,9 @@ async function apiFetch(url, options) {
 
 export async function getAuthStatus() {
     const response = await fetch('/api/auth/ich');
-    return response.ok;
+    if (response.status === 401) return false;
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return true;
 }
 
 export async function login(passwort) {
@@ -133,7 +135,11 @@ export async function updateSong(song_id, values) {
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
+            const body = await response.json().catch(() => ({}));
+            const error = new Error(body.error || `HTTP ${response.status}`);
+            error.status = response.status;
+            error.body = body;
+            throw error;
         }
 
         return await response.json();
@@ -141,6 +147,14 @@ export async function updateSong(song_id, values) {
         console.error("Error updating songs: ", err);
         throw err;
     }
+}
+
+export function isNetworkFailure(error) {
+    return !navigator.onLine || error instanceof TypeError;
+}
+
+export function isRetryableUploadFailure(error) {
+    return isNetworkFailure(error) || error.status >= 500 || error.status === 408 || error.status === 429;
 }
 
 // ---------------------------- Sammlungen -------------------------------------------
@@ -247,14 +261,17 @@ export async function deleteSongFromSammlung(song_id, sammlung_id) {
 
 // ------------------------------ Noten ---------------------------------------------
 
-export async function uploadNoten(song_id, formData) {
+export async function uploadNoten(song_id, formData, idempotencyKey) {
     try {
         const response = await apiFetch(`/api/noten/upload/${song_id}`, {
             method: 'POST',
+            headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
             body: formData // Kein Header für Content-Type manuell setzen!
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();

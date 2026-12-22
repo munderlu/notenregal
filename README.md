@@ -149,3 +149,9 @@ Frontend und Backend werden mit Docker Compose gebaut und gestartet. Das Backend
 - Aktualisieren: `git pull` und anschließend `docker compose up -d --build`.
 - Sichern: das Verzeichnis `data/` (SQLite-Datenbank und Cache) sowie den WebDAV-Speicher sichern.
 - Beim Umzug einer bestehenden Installation die SQLite-Datenbank nach `data/notenregal.db` kopieren, bevor der Container zum ersten Mal gestartet wird. Für eine konsistente Kopie die bisherige Backend-Instanz zuerst beenden.
+
+### Offline-Nutzung auf Tablet und Smartphone
+
+Die Anwendung ist unter HTTPS als PWA installierbar. In Safari auf dem iPad „Zum Home-Bildschirm“ verwenden; in Chrome auf Android „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Nach der Anmeldung **Alle Noten offline speichern** starten. Der Fortschritt zeigt, welche Noten vollständig zwischengespeichert wurden; fehlgeschlagene Noten und Viewer-Inhalte werden mit Fehlern aufgelistet und können durch erneutes Starten nachgeladen werden. Gespeichert werden PDFs, gerenderte Seiten, Notizen, Sprung-Links sowie die zugehörigen Song-, Sammlungs- und Setlistdaten. Offline hochgeladene PDFs und Songtiteländerungen werden lokal vorgemerkt und nach einer gültigen erneuten Anmeldung synchronisiert. Browserdaten können durch Browser-Einstellungen oder Speicherbereinigung entfernt werden; für verlässlichen Offline-Zugriff den Cache-Fortschritt vorab prüfen.
+
+Eine ausführliche Erklärung zu Offline-Cache, Warteschlange, Synchronisierung, Konflikten und Grenzen steht in [Offline-Nutzung und Synchronisierung](docs/anleitungen/04-offline.md).

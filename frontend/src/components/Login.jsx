@@ -24,6 +24,7 @@ export default function Login() {
 
         try {
             await login(passwort);
+            localStorage.setItem('notenregal:offline-authorized', '1');
             setAngemeldet(true);
             navigate(ziel, { replace: true });
         } catch (err) {

@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import { validiereNotiz, exportiereMitNotizen } from "../notizen.js";
 import { zeileZuNotiz } from "./notizen_routes.js";
 import { validiereLink } from "./links_routes.js";
+import crypto from 'node:crypto';
 
 export const notenRouter = Router();
 
@@ -22,6 +23,7 @@ notenRouter.get("/", (req, res) => {
             SELECT n.noten_id, n.instrument, s.song_id, s.title, s.composer
             FROM Noten n
             JOIN Songs s ON s.song_id = n.song_id
+            WHERE n.upload_state = 'ready'
             ORDER BY s.title, n.instrument
         `).all();
 
@@ -40,9 +42,10 @@ notenRouter.get("/:song_id", (req, res) => {
 
         const noten = db
             .prepare(`
-                SELECT n.*, (SELECT COUNT(*) FROM Notizen z WHERE z.noten_id = n.noten_id) AS notizen_anzahl
+                SELECT n.noten_id, n.instrument, n.song_id,
+                    (SELECT COUNT(*) FROM Notizen z WHERE z.noten_id = n.noten_id) AS notizen_anzahl
                 FROM Noten n
-                WHERE n.song_id = ?
+                WHERE n.song_id = ? AND n.upload_state = 'ready'
                 ORDER BY n.instrument
             `)
             .all(song_id);
@@ -64,37 +67,79 @@ notenRouter.post('/upload/:song_id', upload.single('pdfFile'), async (req, res) 
     if (!instrument) {
         return res.status(400).json({ error: 'Instrument ist nicht gesetzt.' });
     }
+    const uploadKey = req.get('Idempotency-Key');
+    if (uploadKey !== undefined && (uploadKey.trim() === '' || uploadKey.length > 200)) {
+        return res.status(400).json({ error: 'Ungültiger Idempotency-Key.' });
+    }
 
     const db = getDb();
     let noten_id;
+    let neuerEintrag = false;
+    const dateiHash = uploadKey
+        ? crypto.createHash('sha256').update(req.file.buffer).digest('hex')
+        : null;
     try {
         const song = db.prepare("SELECT song_id FROM Songs WHERE song_id = ?").get(song_id);
         if (!song) {
             return res.status(404).json({ error: 'Song nicht gefunden' });
         }
 
-        const result = db
-            .prepare("INSERT INTO Noten (song_id, instrument) VALUES (?, ?)")
-            .run(song_id, instrument);
-        noten_id = Number(result.lastInsertRowid);
+        if (uploadKey) {
+            const existing = db.prepare('SELECT * FROM Noten WHERE upload_key = ?').get(uploadKey);
+            if (existing) {
+                if (
+                    existing.song_id !== Number(song_id) ||
+                    existing.instrument !== instrument ||
+                    existing.upload_hash !== dateiHash
+                ) {
+                    return res.status(409).json({ error: 'Idempotency-Key wurde bereits für einen anderen Upload verwendet.' });
+                }
+                noten_id = existing.noten_id;
+                if (existing.upload_state === 'ready') {
+                    return res.status(200).json({
+                        noten_id,
+                        song_id: existing.song_id,
+                        instrument: existing.instrument,
+                    });
+                }
+            } else {
+                const result = db
+                    .prepare(`
+                        INSERT INTO Noten (song_id, instrument, upload_key, upload_hash, upload_state)
+                        VALUES (?, ?, ?, ?, 'uploading')
+                    `)
+                    .run(song_id, instrument, uploadKey, dateiHash);
+                noten_id = Number(result.lastInsertRowid);
+                neuerEintrag = true;
+            }
+        } else {
+            const result = db
+                .prepare("INSERT INTO Noten (song_id, instrument) VALUES (?, ?)")
+                .run(song_id, instrument);
+            noten_id = Number(result.lastInsertRowid);
+            neuerEintrag = true;
+        }
 
         // Datei-Buffer direkt zu WebDAV senden
         await webdavClient.putFileContents(notenPfad(noten_id), req.file.buffer);
+        if (uploadKey) {
+            db.prepare("UPDATE Noten SET upload_state = 'ready' WHERE noten_id = ?").run(noten_id);
+        }
 
         // Seitenbilder für den Viewer gleich im Hintergrund vorbereiten
         speichereLokal(noten_id, req.file.buffer)
             .then(() => vorbereiten(noten_id))
             .catch(err => console.error(`Seitenbilder für Noten ${noten_id} fehlgeschlagen:`, err.message));
 
-        res.status(201).json({
+        res.status(neuerEintrag ? 201 : 200).json({
             noten_id,
             song_id: Number(song_id),
             instrument,
         });
     } catch (error) {
         console.error('Upload-Fehler:', error);
-        // Datenbankeintrag zurückrollen, wenn der Upload fehlgeschlagen ist
-        if (noten_id) {
+        // Für idempotente Uploads bleibt die ID reserviert, damit derselbe Auftrag wiederholbar ist.
+        if (noten_id && !uploadKey) {
             db.prepare("DELETE FROM Noten WHERE noten_id = ?").run(noten_id);
         }
         res.status(500).json({ error: 'Fehler beim WebDAV-Upload' });
@@ -110,7 +155,7 @@ notenRouter.get('/download/:noten_id', async (req, res) => {
             SELECT n.noten_id, n.instrument, s.title
             FROM Noten n
             JOIN Songs s ON s.song_id = n.song_id
-            WHERE n.noten_id = ?
+            WHERE n.noten_id = ? AND n.upload_state = 'ready'
         `).get(noten_id);
 
         if (!noten) {
@@ -162,14 +207,18 @@ notenRouter.put('/:noten_id', (req, res) => {
     try {
         const db = getDb();
         const result = db
-            .prepare("UPDATE Noten SET instrument = ? WHERE noten_id = ?")
+            .prepare("UPDATE Noten SET instrument = ? WHERE noten_id = ? AND upload_state = 'ready'")
             .run(instrument.trim(), noten_id);
 
         if (result.changes === 0) {
             return res.status(404).json({ error: 'Noten nicht gefunden' });
         }
 
-        const updated = db.prepare("SELECT * FROM Noten WHERE noten_id = ?").get(noten_id);
+        const updated = db.prepare(`
+            SELECT noten_id, instrument, song_id
+            FROM Noten
+            WHERE noten_id = ? AND upload_state = 'ready'
+        `).get(noten_id);
         res.status(200).json(updated);
     } catch (err) {
         console.error(err);
@@ -182,7 +231,7 @@ notenRouter.delete('/:noten_id', async (req, res) => {
 
     try {
         const db = getDb();
-        const noten = db.prepare("SELECT * FROM Noten WHERE noten_id = ?").get(noten_id);
+        const noten = db.prepare("SELECT * FROM Noten WHERE noten_id = ? AND upload_state = 'ready'").get(noten_id);
 
         if (!noten) {
             return res.status(404).json({ error: 'Noten nicht gefunden' });
@@ -203,7 +252,7 @@ notenRouter.delete('/:noten_id', async (req, res) => {
 // ---------------------------------- Seitenbilder für den Viewer ----------------------------------
 
 function findeNoten(noten_id) {
-    return getDb().prepare("SELECT noten_id FROM Noten WHERE noten_id = ?").get(noten_id);
+    return getDb().prepare("SELECT noten_id FROM Noten WHERE noten_id = ? AND upload_state = 'ready'").get(noten_id);
 }
 
 // Seiten einer Note: Größe in PDF-Punkten und ob das Bild schon fertig ist.

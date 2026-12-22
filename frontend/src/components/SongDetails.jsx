@@ -1,12 +1,13 @@
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useCallback } from "react";
 import { AppContext } from "./AppContext";
-import { getSongDetails, updateSong, deleteSong } from "../helper/api";
+import { getSongDetails, updateSong, deleteSong, isNetworkFailure } from "../helper/api";
 import UpdateDialogue from "./UpdateDialogue";
 import { songFields } from "./SongList";
 import SongSammlungen from "./SongSammlungen";
 import SongNoten from "./SongNoten";
 import { ChevronLeftIcon } from "./Icons";
+import { applyQueuedSongChanges, queueSongRename } from "../helper/offlineQueue";
 
 export default function SongDetails() {
     const { song_id } = useParams();
@@ -14,26 +15,42 @@ export default function SongDetails() {
     const [error, setError] = useState(null);
     const navigate = useNavigate();
 
-    const { setSongs } = useContext(AppContext);
+    const { setSongs, offlineOperations } = useContext(AppContext);
 
-    const loadSongData = async () => {
+    const loadSongData = useCallback(async () => {
         try {
-            const loadedSong = await getSongDetails(song_id);
+            const loadedSong = await applyQueuedSongChanges(await getSongDetails(song_id));
 
             setSong(loadedSong);
             setError(null);
         } catch (err) {
             setError('Diesen Song gibt es nicht (mehr).');
         }
-    };
+    }, [song_id]);
 
     useEffect(() => {
         loadSongData();
-    }, [song_id]);
+    }, [loadSongData, offlineOperations]);
 
     // Titel/Komponist des aktuellen Songs bearbeiten
     const handleUpdateSong = async (values) => {
-        const updatedSong = await updateSong(song.song_id, values);
+        let updatedSong;
+        try {
+            updatedSong = await updateSong(song.song_id, {
+                ...values,
+                expected_version: song.version ?? 1,
+            });
+        } catch (err) {
+            if (err.status === 409 && err.body?.currentSong) {
+                setSong(err.body.currentSong);
+                setSongs(prev => prev.map(
+                    s => s.song_id === err.body.currentSong.song_id ? err.body.currentSong : s
+                ));
+            }
+            if (!isNetworkFailure(err)) throw err;
+            const operation = await queueSongRename(song, values);
+            updatedSong = { ...song, ...operation.values, pendingOffline: true };
+        }
 
         setSong(prev => ({ ...prev, ...updatedSong }));
         setSongs(prev => prev.map(
