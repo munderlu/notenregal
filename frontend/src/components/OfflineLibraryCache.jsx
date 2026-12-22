@@ -56,10 +56,10 @@ export default function OfflineLibraryCache({ online }) {
                 <div aria-live="polite">
                     <p>
                         {stand.finished
-                            ? `${stand.completed}/${stand.total} Noten offline gespeichert.`
+                            ? `${stand.alreadyCached ?? 0} von ${stand.total} Noten waren bereits offline verfügbar. Fehlende Inhalte wurden ergänzt.`
                             : stand.stage === 'related'
                                 ? `Offline-Download — Sammlungen/Setlisten: ${stand.completed}/${stand.total}.`
-                                : `Offline-Download — Noten: ${stand.completed}/${stand.total} verarbeitet.`}
+                                : `Offline-Download — Noten: ${stand.completed}/${stand.total} verarbeitet (${stand.alreadyCached ?? 0} bereits vollständig gespeichert).`}
                     </p>
                     {stand.total > 0 && (
                         <progress value={stand.completed} max={stand.total}>

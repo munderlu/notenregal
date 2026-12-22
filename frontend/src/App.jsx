@@ -30,7 +30,6 @@ function GeschuetzterBereich() {
         <>
             <Header />
             <main className="page">
-                <OfflineQueueStatus />
                 <Outlet />
             </main>
         </>
@@ -53,6 +52,7 @@ function App() {
                         <Route path="/setlisten" element={<Setlisten />} />
                         <Route path="/setlisten/:setlist_id" element={<SetlistDetails />} />
                         <Route path="/setlisten/:setlist_id/spielen/:position" element={<NotenViewer />} />
+                        <Route path="/offline" element={<OfflineQueueStatus />} />
                     </Route>
                 </Routes>
             </BrowserRouter>

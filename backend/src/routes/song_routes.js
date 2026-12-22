@@ -2,6 +2,7 @@ import { Router } from "express";
 import { getDb } from "../db/index.js";
 import { deleteNotenFile } from "../webdav.js";
 import { entferneSeiten } from "../seiten.js";
+import crypto from "node:crypto";
 
 export const songsRouter = Router();
 
@@ -25,13 +26,51 @@ songsRouter.post("/", (req, res) => {
         if (typeof title !== "string" || title.trim() === "") {
             return res.status(400).json({ error: "Titel ist erforderlich" });
         }
+        const requestKey = req.get("Idempotency-Key");
+        if (requestKey !== undefined && (requestKey.trim() === "" || requestKey.length > 200)) {
+            return res.status(400).json({ error: "Ungültiger Idempotency-Key." });
+        }
 
         const db = getDb();
-        const result = db
-            .prepare("INSERT INTO Songs (title, composer) VALUES (?, ?)")
-            .run(title.trim(), composer?.trim() || null);
-        const newSong = db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(result.lastInsertRowid);
-        res.status(201).json(newSong);
+        const values = { title: title.trim(), composer: composer?.trim() || null };
+        const payloadHash = crypto.createHash("sha256").update(JSON.stringify(values)).digest("hex");
+        const createSong = db.transaction(() => {
+            if (requestKey) {
+                const existing = db.prepare(`
+                    SELECT r.payload_hash AS request_payload_hash, s.*
+                    FROM Song_Create_Requests r
+                    JOIN Songs s ON s.song_id = r.song_id
+                    WHERE r.request_key = ?
+                `).get(requestKey);
+                if (existing) {
+                    if (existing.request_payload_hash !== payloadHash) return { conflict: true };
+                    return {
+                        song: db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(existing.song_id),
+                        replay: true,
+                    };
+                }
+            }
+
+            const result = db
+                .prepare("INSERT INTO Songs (title, composer) VALUES (?, ?)")
+                .run(values.title, values.composer);
+            const songId = Number(result.lastInsertRowid);
+            if (requestKey) {
+                db.prepare(`
+                    INSERT INTO Song_Create_Requests (request_key, payload_hash, song_id)
+                    VALUES (?, ?, ?)
+                `).run(requestKey, payloadHash, songId);
+            }
+            return {
+                song: db.prepare("SELECT * FROM Songs WHERE song_id = ?").get(songId),
+                replay: false,
+            };
+        });
+        const result = createSong();
+        if (result.conflict) {
+            return res.status(409).json({ error: "Idempotency-Key wurde bereits für einen anderen Song verwendet." });
+        }
+        res.status(result.replay ? 200 : 201).json(result.song);
     }
     catch (err) {
         console.error(err);

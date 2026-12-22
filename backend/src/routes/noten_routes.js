@@ -321,14 +321,49 @@ notenRouter.post('/:noten_id/notizen', (req, res) => {
         if (ergebnis.error) {
             return res.status(400).json({ error: ergebnis.error });
         }
+        const requestKey = req.get('Idempotency-Key');
+        if (requestKey !== undefined && (requestKey.trim() === '' || requestKey.length > 200)) {
+            return res.status(400).json({ error: 'Ungültiger Idempotency-Key.' });
+        }
 
         const db = getDb();
-        const info = db
-            .prepare('INSERT INTO Notizen (noten_id, seite, typ, daten) VALUES (?, ?, ?, ?)')
-            .run(noten_id, seite, ergebnis.typ, JSON.stringify(ergebnis.daten));
+        const daten = JSON.stringify(ergebnis.daten);
+        const payloadHash = crypto.createHash('sha256')
+            .update(JSON.stringify({ noten_id, seite, typ: ergebnis.typ, daten }))
+            .digest('hex');
+        const createNotiz = db.transaction(() => {
+            if (requestKey) {
+                const existing = db.prepare(`
+                    SELECT r.payload_hash, r.notiz_id
+                    FROM Notiz_Create_Requests r
+                    WHERE r.request_key = ?
+                `).get(requestKey);
+                if (existing) {
+                    if (existing.payload_hash !== payloadHash) return { conflict: true };
+                    return {
+                        notiz: db.prepare('SELECT * FROM Notizen WHERE notiz_id = ?').get(existing.notiz_id),
+                        replay: true,
+                    };
+                }
+            }
 
-        const neu = db.prepare('SELECT * FROM Notizen WHERE notiz_id = ?').get(info.lastInsertRowid);
-        res.status(201).json(zeileZuNotiz(neu));
+            const info = db
+                .prepare('INSERT INTO Notizen (noten_id, seite, typ, daten) VALUES (?, ?, ?, ?)')
+                .run(noten_id, seite, ergebnis.typ, daten);
+            const notiz_id = Number(info.lastInsertRowid);
+            if (requestKey) {
+                db.prepare(`
+                    INSERT INTO Notiz_Create_Requests (request_key, payload_hash, notiz_id)
+                    VALUES (?, ?, ?)
+                `).run(requestKey, payloadHash, notiz_id);
+            }
+            return { notiz: db.prepare('SELECT * FROM Notizen WHERE notiz_id = ?').get(notiz_id), replay: false };
+        });
+        const result = createNotiz();
+        if (result.conflict) {
+            return res.status(409).json({ error: 'Idempotency-Key wurde bereits für eine andere Notiz verwendet.' });
+        }
+        res.status(result.replay ? 200 : 201).json(zeileZuNotiz(result.notiz));
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Datenbankfehler' });
@@ -366,21 +401,55 @@ notenRouter.post('/:noten_id/links', (req, res) => {
         if (link.error) {
             return res.status(400).json({ error: link.error });
         }
+        const requestKey = req.get('Idempotency-Key');
+        if (requestKey !== undefined && (requestKey.trim() === '' || requestKey.length > 200)) {
+            return res.status(400).json({ error: 'Ungültiger Idempotency-Key.' });
+        }
 
         const db = getDb();
-        const info = db
-            .prepare(`
-                INSERT INTO Links (noten_id, start_seite, start_x, start_y, ziel_seite, ziel_x, ziel_y)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            `)
-            .run(
-                noten_id,
-                link.start_seite, link.start_x, link.start_y,
-                link.ziel_seite, link.ziel_x, link.ziel_y,
-            );
+        const payloadHash = crypto.createHash('sha256')
+            .update(JSON.stringify({ noten_id, ...link }))
+            .digest('hex');
+        const createLink = db.transaction(() => {
+            if (requestKey) {
+                const existing = db.prepare(`
+                    SELECT payload_hash, link_id
+                    FROM Link_Create_Requests
+                    WHERE request_key = ?
+                `).get(requestKey);
+                if (existing) {
+                    if (existing.payload_hash !== payloadHash) return { conflict: true };
+                    return {
+                        link: db.prepare('SELECT * FROM Links WHERE link_id = ?').get(existing.link_id),
+                        replay: true,
+                    };
+                }
+            }
 
-        const neu = db.prepare('SELECT * FROM Links WHERE link_id = ?').get(info.lastInsertRowid);
-        res.status(201).json(neu);
+            const info = db
+                .prepare(`
+                    INSERT INTO Links (noten_id, start_seite, start_x, start_y, ziel_seite, ziel_x, ziel_y)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                `)
+                .run(
+                    noten_id,
+                    link.start_seite, link.start_x, link.start_y,
+                    link.ziel_seite, link.ziel_x, link.ziel_y,
+                );
+            const link_id = Number(info.lastInsertRowid);
+            if (requestKey) {
+                db.prepare(`
+                    INSERT INTO Link_Create_Requests (request_key, payload_hash, link_id)
+                    VALUES (?, ?, ?)
+                `).run(requestKey, payloadHash, link_id);
+            }
+            return { link: db.prepare('SELECT * FROM Links WHERE link_id = ?').get(link_id), replay: false };
+        });
+        const result = createLink();
+        if (result.conflict) {
+            return res.status(409).json({ error: 'Idempotency-Key wurde bereits für einen anderen Link verwendet.' });
+        }
+        res.status(result.replay ? 200 : 201).json(result.link);
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Datenbankfehler' });

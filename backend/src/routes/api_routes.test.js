@@ -44,6 +44,41 @@ describe('Songs-Routen', () => {
         expect(res.body.composer).toBeNull();
     });
 
+    it('POST /api/songs legt bei Wiederholung desselben Idempotency-Keys keinen doppelten Song an', async () => {
+        const values = { title: 'Wiederholung', composer: 'Test' };
+        const first = await request(app)
+            .post('/api/songs')
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-song-1')
+            .send(values);
+        const retry = await request(app)
+            .post('/api/songs')
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-song-1')
+            .send(values);
+
+        expect(first.status).toBe(201);
+        expect(retry.status).toBe(200);
+        expect(retry.body.song_id).toBe(first.body.song_id);
+        expect(getDb().prepare('SELECT COUNT(*) AS count FROM Songs').get().count).toBe(1);
+    });
+
+    it('lehnt einen Idempotency-Key für einen anderen Song-Inhalt ab', async () => {
+        await request(app)
+            .post('/api/songs')
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-song-mismatch')
+            .send({ title: 'Erster Titel' });
+        const retry = await request(app)
+            .post('/api/songs')
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-song-mismatch')
+            .send({ title: 'Anderer Titel' });
+
+        expect(retry.status).toBe(409);
+        expect(getDb().prepare('SELECT COUNT(*) AS count FROM Songs').get().count).toBe(1);
+    });
+
     it('POST /api/songs antwortet mit 400, wenn der Titel fehlt', async () => {
         const res = await request(app).post('/api/songs').set('Cookie', cookie).send({ composer: 'Niemand' });
 

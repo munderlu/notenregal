@@ -14,8 +14,18 @@ async function fetchAndCache(url) {
     return response;
 }
 
+async function fetchOrReuse(url) {
+    const request = new Request(url, { credentials: 'same-origin' });
+    const cache = await caches.open(CONTENT_CACHE);
+    const cached = await cache.match(request);
+    if (cached) return { response: cached, reused: true };
+    return { response: await fetchAndCache(url), reused: false };
+}
+
 async function cacheNote(note) {
     const failures = [];
+    let reusedAssets = 0;
+    let totalAssets = 0;
     const assets = [
         `/api/songs/${note.song_id}`,
         `/api/noten/${note.song_id}`,
@@ -27,29 +37,41 @@ async function cacheNote(note) {
 
     await Promise.all(assets.map(async url => {
         try {
-            await fetchAndCache(url);
+            totalAssets += 1;
+            const result = await fetchOrReuse(url);
+            if (result.reused) reusedAssets += 1;
         } catch (error) {
             failures.push({ message: error.message, status: error.status });
         }
     }));
 
-    if (failures.some(error => error.status === 401)) return failures;
+    if (failures.some(error => error.status === 401)) {
+        return { failures, alreadyCached: false };
+    }
 
     try {
-        const response = await fetchAndCache(`/api/noten/${note.noten_id}/seiten`);
+        totalAssets += 1;
+        const info = await fetchOrReuse(`/api/noten/${note.noten_id}/seiten`);
+        if (info.reused) reusedAssets += 1;
+        const response = info.response;
         const { seiten } = await response.json();
-        for (const page of seiten) {
+        await Promise.all(seiten.map(async page => {
             try {
-                await fetchAndCache(`/api/noten/${note.noten_id}/seiten/${page.nr}`);
+                totalAssets += 1;
+                const result = await fetchOrReuse(`/api/noten/${note.noten_id}/seiten/${page.nr}`);
+                if (result.reused) reusedAssets += 1;
             } catch (error) {
                 failures.push({ message: error.message, status: error.status });
             }
-        }
+        }));
     } catch (error) {
         failures.push({ message: error.message, status: error.status });
     }
 
-    return failures;
+    return {
+        failures,
+        alreadyCached: failures.length === 0 && reusedAssets === totalAssets,
+    };
 }
 
 export async function cacheEntireLibrary(onProgress) {
@@ -77,23 +99,31 @@ export async function cacheEntireLibrary(onProgress) {
     ];
     const failed = [];
     let completed = 0;
+    let alreadyCached = 0;
     let next = 0;
     let authExpired = false;
 
-    onProgress({ stage: 'notes', total: notes.length, completed, failed });
+    onProgress({ stage: 'notes', total: notes.length, completed, alreadyCached, failed });
     async function worker() {
         while (next < notes.length && !authExpired) {
             const note = notes[next++];
-            const errors = await cacheNote(note);
-            if (errors.length) {
+            const result = await cacheNote(note);
+            if (result.failures.length) {
                 failed.push({
                     title: `${note.title} — ${note.instrument}`,
-                    errors,
+                    errors: result.failures,
                 });
             }
-            if (errors.some(error => error.status === 401)) authExpired = true;
+            if (result.alreadyCached) alreadyCached += 1;
+            if (result.failures.some(error => error.status === 401)) authExpired = true;
             completed += 1;
-            onProgress({ stage: 'notes', total: notes.length, completed, failed: [...failed] });
+            onProgress({
+                stage: 'notes',
+                total: notes.length,
+                completed,
+                alreadyCached,
+                failed: [...failed],
+            });
         }
     }
 
@@ -111,7 +141,7 @@ export async function cacheEntireLibrary(onProgress) {
         while (next < related.length && !authExpired) {
             const item = related[next++];
             try {
-                await fetchAndCache(item.url);
+                await fetchOrReuse(item.url);
             } catch (error) {
                 failed.push({ title: item.title, errors: [{ message: error.message, status: error.status }] });
                 if (error.status === 401) authExpired = true;
@@ -121,11 +151,12 @@ export async function cacheEntireLibrary(onProgress) {
                 stage: 'related',
                 total: related.length,
                 completed: relatedCompleted,
+                alreadyCached,
                 failed: [...failed],
             });
         }
     }
 
     await Promise.all(Array.from({ length: Math.min(related.length, 2) }, relatedWorker));
-    return { total: notes.length, completed, failed };
+    return { total: notes.length, completed, alreadyCached, failed };
 }

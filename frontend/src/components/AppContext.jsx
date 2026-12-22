@@ -23,12 +23,34 @@ export function AppProvider({ children }) {
     const [sammlungen, setSammlungen] = useState([]);
     const [setlisten, setSetlisten] = useState([]);
     const [offlineOperations, setOfflineOperations] = useState([]);
+    const [offlineQueueError, setOfflineQueueError] = useState(null);
 
     const refreshOfflineOperations = useCallback(async () => {
         try {
-            setOfflineOperations(await listOfflineOperations());
+            const operations = await listOfflineOperations();
+            setOfflineOperations(operations);
+            setOfflineQueueError(null);
+            setSongs(current => [
+                ...current.filter(song => !(typeof song.song_id === 'string' && song.song_id.startsWith('local:'))),
+                ...operations
+                    .filter(operation => operation.type === 'createSong')
+                    .map(operation => {
+                        const rename = operations
+                            .filter(item => item.type === 'rename' && item.songId === operation.localSongId)
+                            .sort((a, b) => b.createdAt - a.createdAt)[0];
+                        return {
+                            song_id: operation.localSongId,
+                            ...operation.values,
+                            ...(rename?.values ?? {}),
+                            version: 1,
+                            sammlungen: [],
+                            pendingOffline: true,
+                        };
+                    }),
+            ]);
         } catch (err) {
             console.error('Offline-Warteschlange konnte nicht gelesen werden:', err);
+            setOfflineQueueError('Die Offline-Warteschlange konnte nicht gelesen werden. Gespeicherte Änderungen sind möglicherweise nicht sichtbar.');
         }
     }, []);
 
@@ -62,34 +84,45 @@ export function AppProvider({ children }) {
         };
     }, [refreshOfflineOperations]);
 
+    const synchronizeAndRefresh = useCallback(async () => {
+        await syncOfflineOperations();
+        await refreshOfflineOperations();
+        try {
+            const serverSongs = await getAllSongs();
+            setSongs(await overlayQueuedSongChanges(serverSongs));
+        } catch {
+            // Offline-Änderungen bleiben lokal sichtbar; reguläre Datenfehler werden separat angezeigt.
+        }
+    }, [refreshOfflineOperations]);
+
     useEffect(() => {
         if (angemeldet !== true || !navigator.onLine) return;
-        syncOfflineOperations().then(refreshOfflineOperations);
-    }, [angemeldet, refreshOfflineOperations]);
+        synchronizeAndRefresh();
+    }, [angemeldet, synchronizeAndRefresh]);
 
     useEffect(() => {
         if (angemeldet !== true) return;
         const timer = window.setInterval(() => {
             if (navigator.onLine && offlineOperations.some(operation => operation.status === 'pending')) {
-                syncOfflineOperations().then(refreshOfflineOperations);
+                synchronizeAndRefresh();
             }
         }, 30000);
         return () => window.clearInterval(timer);
-    }, [angemeldet, offlineOperations, refreshOfflineOperations]);
+    }, [angemeldet, offlineOperations, synchronizeAndRefresh]);
 
     useEffect(() => {
         if (angemeldet !== true) return;
-        const sync = () => syncOfflineOperations().then(refreshOfflineOperations);
+        const sync = () => synchronizeAndRefresh();
         window.addEventListener('online', sync);
         return () => window.removeEventListener('online', sync);
-    }, [angemeldet, refreshOfflineOperations]);
+    }, [angemeldet, synchronizeAndRefresh]);
 
     useEffect(() => {
         if (angemeldet !== true) return;
-        const queued = () => syncOfflineOperations().then(refreshOfflineOperations);
+        const queued = () => synchronizeAndRefresh();
         window.addEventListener(offlineQueueEvent, queued);
         return () => window.removeEventListener(offlineQueueEvent, queued);
-    }, [angemeldet, refreshOfflineOperations]);
+    }, [angemeldet, synchronizeAndRefresh]);
 
     // Daten erst laden, wenn man angemeldet ist.
     useEffect(() => {
@@ -132,6 +165,7 @@ export function AppProvider({ children }) {
         setSetlisten,
         offlineOperations,
         refreshOfflineOperations,
+        offlineQueueError,
         error,
         setError,
     };

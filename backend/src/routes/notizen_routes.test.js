@@ -79,4 +79,28 @@ describe('Notizen-Routen', () => {
         expect((await request(app).post(`/api/noten/${noten_id}/notizen`).set('Cookie', cookie)
             .send({ seite: 1, typ: 'freihand', daten: { punkte: [], staerke: 2 } })).status).toBe(400);
     });
+
+    it('legt eine Notiz bei erneutem POST mit demselben Idempotency-Key nur einmal an', async () => {
+        const { noten_id } = erstelleNoten();
+        const payload = {
+            seite: 1,
+            typ: 'freihand',
+            daten: { punkte: [[10, 20]], farbe: '#1c1f22', staerke: 3 },
+        };
+        const first = await request(app)
+            .post(`/api/noten/${noten_id}/notizen`)
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-note-1')
+            .send(payload);
+        const retry = await request(app)
+            .post(`/api/noten/${noten_id}/notizen`)
+            .set('Cookie', cookie)
+            .set('Idempotency-Key', 'offline-note-1')
+            .send(payload);
+
+        expect(first.status).toBe(201);
+        expect(retry.status).toBe(200);
+        expect(retry.body.notiz_id).toBe(first.body.notiz_id);
+        expect(getDb().prepare('SELECT COUNT(*) AS count FROM Notizen').get().count).toBe(1);
+    });
 });

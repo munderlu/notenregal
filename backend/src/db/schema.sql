@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS Notizen (
     daten     TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS Notiz_Create_Requests (
+    request_key TEXT PRIMARY KEY,
+    payload_hash TEXT NOT NULL,
+    notiz_id    INTEGER NOT NULL REFERENCES Notizen (notiz_id) ON DELETE CASCADE
+);
+
 -- Interaktive Sprung-Links im Viewer (nicht im PDF-Export).
 -- Koordinaten sind Seitenkoordinaten in PDF-Punkten, Ursprung oben links.
 CREATE TABLE IF NOT EXISTS Links (
@@ -72,6 +78,18 @@ CREATE TABLE IF NOT EXISTS Links (
     ziel_seite   INTEGER NOT NULL CHECK (ziel_seite >= 1),
     ziel_x       REAL    NOT NULL,
     ziel_y       REAL    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS Link_Create_Requests (
+    request_key TEXT PRIMARY KEY,
+    payload_hash TEXT NOT NULL,
+    link_id     INTEGER NOT NULL REFERENCES Links (link_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS Song_Create_Requests (
+    request_key TEXT PRIMARY KEY,
+    payload_hash TEXT NOT NULL,
+    song_id     INTEGER NOT NULL REFERENCES Songs (song_id) ON DELETE CASCADE
 );
 
 -- ============================================================

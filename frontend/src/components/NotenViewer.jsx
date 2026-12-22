@@ -3,7 +3,14 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
     getSongDetails, getNoten, getNotenUrl, getSetlistDetails, getNotenSeiten, getSeitenBildUrl,
     getNotizen, addNotiz, deleteNotiz, getNotenLinks, addNotenLink, deleteNotenLink,
+    isRetryableRequestFailure,
 } from "../helper/api";
+import {
+    overlayQueuedViewerChanges,
+    queueViewerCreate,
+    queueViewerDelete,
+    offlineQueueEvent,
+} from "../helper/offlineQueue";
 import {
     CloseIcon, DownloadIcon, ChevronLeftIcon, ChevronRightIcon,
     ZoomInIcon, ZoomOutIcon, FitPageIcon, FitWidthIcon,
@@ -134,7 +141,6 @@ export default function NotenViewer() {
     const [undoStapel, setUndoStapel] = useState([]);
     const [notizFehler, setNotizFehler] = useState(null);
     const [zielPositionVersion, setZielPositionVersion] = useState(0);
-    const tempIdRef = useRef(-1);
     const linkVerbrauchtRef = useRef(new Set());
     const navigationsVerlaufRef = useRef([]);
     const zielPositionRef = useRef(null);
@@ -233,14 +239,21 @@ export default function NotenViewer() {
         navigationsVerlaufRef.current = [];
         if (!noten_id) return;
 
-        getNotizen(noten_id)
-            .then(liste => { if (aktiv) setNotizen(liste); })
-            .catch(() => { if (aktiv) setNotizFehler('Notizen konnten nicht geladen werden.'); });
-        getNotenLinks(noten_id)
-            .then(liste => { if (aktiv) setLinks(liste); })
+        const laden = () => Promise.all([getNotizen(noten_id), getNotenLinks(noten_id)])
+            .then(async ([notes, noteLinks]) => {
+                const overlay = await overlayQueuedViewerChanges(noten_id, notes, noteLinks);
+                if (!aktiv) return;
+                setNotizen(overlay.notes);
+                setLinks(overlay.links);
+            })
             .catch(() => { if (aktiv) setNotizFehler('Sprung-Links konnten nicht geladen werden.'); });
+        laden();
+        window.addEventListener(offlineQueueEvent, laden);
 
-        return () => { aktiv = false; };
+        return () => {
+            aktiv = false;
+            window.removeEventListener(offlineQueueEvent, laden);
+        };
     }, [noten_id, position]);
 
     const notizenSichtbarUmschalten = () => {
@@ -254,17 +267,38 @@ export default function NotenViewer() {
     const notizHinzufuegen = useCallback(async (seitenNr, typ, daten) => {
         if (!noten_id) return;
         setNotizFehler(null);
-        const tempId = tempIdRef.current--;
-        const vorlaeufig = { notiz_id: tempId, noten_id: Number(noten_id), seite: seitenNr, typ, daten };
+        const requestId = crypto.randomUUID();
+        const tempId = `local:${requestId}`;
+        const values = { seite: seitenNr, typ, daten };
+        const vorlaeufig = {
+            notiz_id: tempId,
+            localOperationId: requestId,
+            noten_id: Number(noten_id),
+            ...values,
+            pendingOffline: true,
+        };
         setNotizen(liste => [...liste, vorlaeufig]);
 
         try {
-            const gespeichert = await addNotiz(noten_id, { seite: seitenNr, typ, daten });
+            const gespeichert = await addNotiz(noten_id, values, requestId);
             setNotizen(liste => liste.map(x => x.notiz_id === tempId ? gespeichert : x));
             setUndoStapel(s => [...s, { art: 'hinzugefuegt', notiz: gespeichert }]);
-        } catch {
+        } catch (error) {
+            if (isRetryableRequestFailure(error)) {
+                try {
+                    await queueViewerCreate('note', noten_id, values, requestId);
+                    setUndoStapel(s => [...s, { art: 'hinzugefuegt', notiz: vorlaeufig }]);
+                    setNotizFehler('Offline gespeichert. Die Notiz wird später synchronisiert.');
+                    return;
+                } catch {
+                    setNotizFehler('Offline-Speichern fehlgeschlagen. Die Notiz wurde nicht gespeichert.');
+                }
+            } else {
+                setNotizFehler(error.status === 401
+                    ? 'Sitzung abgelaufen. Die Notiz wurde nicht gespeichert.'
+                    : 'Notiz konnte nicht gespeichert werden.');
+            }
             setNotizen(liste => liste.filter(x => x.notiz_id !== tempId));
-            setNotizFehler('Notiz konnte nicht gespeichert werden.');
         }
     }, [noten_id]);
 
@@ -277,49 +311,100 @@ export default function NotenViewer() {
 
         setLinkHinweis('Sprung-Link wird gespeichert …');
         setNotizFehler(null);
+        const values = {
+            start_seite: linkStart.seite,
+            start_x: linkStart.x,
+            start_y: linkStart.y,
+            ziel_seite: punkt.seite,
+            ziel_x: punkt.x,
+            ziel_y: punkt.y,
+        };
+        const requestId = crypto.randomUUID();
         try {
-            const neu = await addNotenLink(noten_id, {
-                start_seite: linkStart.seite,
-                start_x: linkStart.x,
-                start_y: linkStart.y,
-                ziel_seite: punkt.seite,
-                ziel_x: punkt.x,
-                ziel_y: punkt.y,
-            });
+            const neu = await addNotenLink(noten_id, values, requestId);
             setLinks(liste => [...liste, neu]);
             setUndoStapel(stapel => [...stapel, { art: 'link-hinzugefuegt', link: neu }]);
             setLinkStart(null);
             setLinkHinweis('Sprung-Link gespeichert.');
-        } catch {
-            setNotizFehler('Sprung-Link konnte nicht gespeichert werden.');
-            setLinkHinweis('Speichern fehlgeschlagen – tippe erneut auf die Zielposition.');
+        } catch (error) {
+            if (isRetryableRequestFailure(error)) {
+                try {
+                    await queueViewerCreate('link', noten_id, values, requestId);
+                    const neu = {
+                        link_id: `local:${requestId}`,
+                        localOperationId: requestId,
+                        noten_id: Number(noten_id),
+                        ...values,
+                        pendingOffline: true,
+                    };
+                    setLinks(liste => [...liste, neu]);
+                    setUndoStapel(stapel => [...stapel, { art: 'link-hinzugefuegt', link: neu }]);
+                    setLinkStart(null);
+                    setLinkHinweis('Offline gespeichert. Der Sprung-Link wird später synchronisiert.');
+                } catch {
+                    setNotizFehler('Offline-Speichern fehlgeschlagen. Der Sprung-Link wurde nicht gespeichert.');
+                    setLinkHinweis('Speichern fehlgeschlagen – tippe erneut auf die Zielposition.');
+                }
+            } else {
+                setNotizFehler(error.status === 401
+                    ? 'Sitzung abgelaufen. Der Sprung-Link wurde nicht gespeichert.'
+                    : 'Sprung-Link konnte nicht gespeichert werden.');
+                setLinkHinweis('Speichern fehlgeschlagen – tippe erneut auf die Zielposition.');
+            }
         }
     }, [linkStart, noten_id]);
 
     const linkLoeschen = useCallback(async (link) => {
         setLinks(liste => liste.filter(x => x.link_id !== link.link_id));
         try {
-            await deleteNotenLink(link.link_id);
+            if (typeof link.link_id === 'string' && link.link_id.startsWith('local:')) {
+                await queueViewerDelete('link', link.link_id, noten_id);
+            } else {
+                await deleteNotenLink(link.link_id);
+            }
             setUndoStapel(stapel => [...stapel, { art: 'link-geloescht', link }]);
-        } catch {
+        } catch (error) {
+            if (isRetryableRequestFailure(error)) {
+                try {
+                    await queueViewerDelete('link', link.link_id, noten_id);
+                    setUndoStapel(stapel => [...stapel, { art: 'link-geloescht', link }]);
+                    setNotizFehler('Offline gespeichert. Das Löschen des Sprung-Links wird später synchronisiert.');
+                    return;
+                } catch { /* restore the visible link below */ }
+            }
             setLinks(liste => [...liste, link]);
-            setNotizFehler('Sprung-Link konnte nicht gelöscht werden.');
+            setNotizFehler(error.status === 401
+                ? 'Sitzung abgelaufen. Der Sprung-Link wurde nicht gelöscht.'
+                : 'Sprung-Link konnte nicht gelöscht werden.');
         }
-    }, []);
+    }, [noten_id]);
 
     const notizLoeschen = useCallback(async (notiz) => {
         setNotizFehler(null);
         setNotizen(liste => liste.filter(x => x.notiz_id !== notiz.notiz_id));
-        if (notiz.notiz_id < 0) return;
 
         try {
-            await deleteNotiz(notiz.notiz_id);
+            if (typeof notiz.notiz_id === 'string' && notiz.notiz_id.startsWith('local:')) {
+                await queueViewerDelete('note', notiz.notiz_id, noten_id);
+            } else {
+                await deleteNotiz(notiz.notiz_id);
+            }
             setUndoStapel(s => [...s, { art: 'geloescht', notiz }]);
-        } catch {
+        } catch (error) {
+            if (isRetryableRequestFailure(error)) {
+                try {
+                    await queueViewerDelete('note', notiz.notiz_id, noten_id);
+                    setUndoStapel(s => [...s, { art: 'geloescht', notiz }]);
+                    setNotizFehler('Offline gespeichert. Das Löschen der Notiz wird später synchronisiert.');
+                    return;
+                } catch { /* restore the visible note below */ }
+            }
             setNotizen(liste => [...liste, notiz]);
-            setNotizFehler('Notiz konnte nicht gelöscht werden.');
+            setNotizFehler(error.status === 401
+                ? 'Sitzung abgelaufen. Die Notiz wurde nicht gelöscht.'
+                : 'Notiz konnte nicht gelöscht werden.');
         }
-    }, []);
+    }, [noten_id]);
 
     const rueckgaengig = async () => {
         const aktion = undoStapel.at(-1);
@@ -330,42 +415,97 @@ export default function NotenViewer() {
         if (aktion.art === 'hinzugefuegt') {
             setNotizen(liste => liste.filter(x => x.notiz_id !== aktion.notiz.notiz_id));
             try {
-                await deleteNotiz(aktion.notiz.notiz_id);
-            } catch {
+                if (typeof aktion.notiz.notiz_id === 'string' && aktion.notiz.notiz_id.startsWith('local:')) {
+                    await queueViewerDelete('note', aktion.notiz.notiz_id, noten_id);
+                } else {
+                    await deleteNotiz(aktion.notiz.notiz_id);
+                }
+            } catch (error) {
+                if (isRetryableRequestFailure(error)) {
+                    try {
+                        await queueViewerDelete('note', aktion.notiz.notiz_id, noten_id);
+                        return;
+                    } catch { /* restore the note below */ }
+                }
                 setNotizen(liste => [...liste, aktion.notiz]);
                 setNotizFehler('Rückgängig fehlgeschlagen.');
             }
         } else if (aktion.art === 'geloescht') {
             const { seite: sNr, typ, daten } = aktion.notiz;
+            const requestId = crypto.randomUUID();
             try {
-                const neu = await addNotiz(noten_id, { seite: sNr, typ, daten });
+                const neu = await addNotiz(noten_id, { seite: sNr, typ, daten }, requestId);
                 setNotizen(liste => [...liste, neu]);
-            } catch {
-                setNotizFehler('Wiederherstellen fehlgeschlagen.');
+            } catch (error) {
+                if (isRetryableRequestFailure(error)) {
+                    try {
+                        await queueViewerCreate('note', noten_id, { seite: sNr, typ, daten }, requestId);
+                        setNotizen(liste => [...liste, {
+                            notiz_id: `local:${requestId}`,
+                            localOperationId: requestId,
+                            noten_id: Number(noten_id),
+                            seite: sNr,
+                            typ,
+                            daten,
+                            pendingOffline: true,
+                        }]);
+                        return;
+                    } catch { /* report the failed local write below */ }
+                }
+                setNotizFehler(error.status === 401
+                    ? 'Sitzung abgelaufen. Die Notiz wurde nicht wiederhergestellt.'
+                    : 'Wiederherstellen fehlgeschlagen.');
             }
         } else if (aktion.art === 'link-hinzugefuegt') {
             setLinks(liste => liste.filter(x => x.link_id !== aktion.link.link_id));
             linkVerbrauchtRef.current.delete(aktion.link.link_id);
             try {
-                await deleteNotenLink(aktion.link.link_id);
-            } catch {
+                if (typeof aktion.link.link_id === 'string' && aktion.link.link_id.startsWith('local:')) {
+                    await queueViewerDelete('link', aktion.link.link_id, noten_id);
+                } else {
+                    await deleteNotenLink(aktion.link.link_id);
+                }
+            } catch (error) {
+                if (isRetryableRequestFailure(error)) {
+                    try {
+                        await queueViewerDelete('link', aktion.link.link_id, noten_id);
+                        return;
+                    } catch { /* restore the link below */ }
+                }
                 setLinks(liste => [...liste, aktion.link]);
                 setNotizFehler('Rückgängig fehlgeschlagen.');
             }
         } else if (aktion.art === 'link-geloescht') {
             const { link } = aktion;
+            const values = {
+                start_seite: link.start_seite,
+                start_x: link.start_x,
+                start_y: link.start_y,
+                ziel_seite: link.ziel_seite,
+                ziel_x: link.ziel_x,
+                ziel_y: link.ziel_y,
+            };
+            const requestId = crypto.randomUUID();
             try {
-                const neu = await addNotenLink(noten_id, {
-                    start_seite: link.start_seite,
-                    start_x: link.start_x,
-                    start_y: link.start_y,
-                    ziel_seite: link.ziel_seite,
-                    ziel_x: link.ziel_x,
-                    ziel_y: link.ziel_y,
-                });
+                const neu = await addNotenLink(noten_id, values, requestId);
                 setLinks(liste => [...liste, neu]);
-            } catch {
-                setNotizFehler('Wiederherstellen fehlgeschlagen.');
+            } catch (error) {
+                if (isRetryableRequestFailure(error)) {
+                    try {
+                        await queueViewerCreate('link', noten_id, values, requestId);
+                        setLinks(liste => [...liste, {
+                            link_id: `local:${requestId}`,
+                            localOperationId: requestId,
+                            noten_id: Number(noten_id),
+                            ...values,
+                            pendingOffline: true,
+                        }]);
+                        return;
+                    } catch { /* report the failed local write below */ }
+                }
+                setNotizFehler(error.status === 401
+                    ? 'Sitzung abgelaufen. Der Sprung-Link wurde nicht wiederhergestellt.'
+                    : 'Wiederherstellen fehlgeschlagen.');
             }
         }
     };

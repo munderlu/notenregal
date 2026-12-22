@@ -90,17 +90,20 @@ export async function getSongDetails(song_id) {
     }
 }
 
-export async function addSong(values) {
+export async function addSong(values, idempotencyKey) {
     try {
         const response = await apiFetch('/api/songs', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
             },
             body: JSON.stringify(values)
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -116,7 +119,9 @@ export async function deleteSong(song_id) {
             method: 'DELETE',
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return 1;
@@ -155,6 +160,10 @@ export function isNetworkFailure(error) {
 
 export function isRetryableUploadFailure(error) {
     return isNetworkFailure(error) || error.status >= 500 || error.status === 408 || error.status === 429;
+}
+
+export function isRetryableRequestFailure(error) {
+    return isRetryableUploadFailure(error);
 }
 
 // ---------------------------- Sammlungen -------------------------------------------
@@ -492,14 +501,19 @@ export async function getNotizen(noten_id) {
     return await response.json();
 }
 
-export async function addNotiz(noten_id, notiz) {
+export async function addNotiz(noten_id, notiz, idempotencyKey) {
     const response = await apiFetch(`/api/noten/${noten_id}/notizen`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json',
+            ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        },
         body: JSON.stringify(notiz),
     });
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
     }
     return await response.json();
 }
@@ -508,8 +522,11 @@ export async function deleteNotiz(notiz_id) {
     const response = await apiFetch(`/api/notizen/${notiz_id}`, {
         method: 'DELETE',
     });
+    if (response.status === 404) return;
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
     }
 }
 
@@ -520,17 +537,29 @@ export async function getNotenLinks(noten_id) {
     return await response.json();
 }
 
-export async function addNotenLink(noten_id, link) {
+export async function addNotenLink(noten_id, link, idempotencyKey) {
     const response = await apiFetch(`/api/noten/${noten_id}/links`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json',
+            ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        },
         body: JSON.stringify(link),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
+    }
     return await response.json();
 }
 
 export async function deleteNotenLink(link_id) {
     const response = await apiFetch(`/api/links/${link_id}`, { method: 'DELETE' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (response.status === 404) return;
+    if (!response.ok) {
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
+    }
 }

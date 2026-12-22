@@ -1,13 +1,13 @@
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useState, useEffect, useContext, useCallback } from "react";
 import { AppContext } from "./AppContext";
-import { getSongDetails, updateSong, deleteSong, isNetworkFailure } from "../helper/api";
+import { getSongDetails, updateSong, deleteSong, isRetryableRequestFailure } from "../helper/api";
 import UpdateDialogue from "./UpdateDialogue";
 import { songFields } from "./SongList";
 import SongSammlungen from "./SongSammlungen";
 import SongNoten from "./SongNoten";
 import { ChevronLeftIcon } from "./Icons";
-import { applyQueuedSongChanges, queueSongRename } from "../helper/offlineQueue";
+import { applyQueuedSongChanges, queueSongRename, resolveOfflineId } from "../helper/offlineQueue";
 
 export default function SongDetails() {
     const { song_id } = useParams();
@@ -15,18 +15,38 @@ export default function SongDetails() {
     const [error, setError] = useState(null);
     const navigate = useNavigate();
 
-    const { setSongs, offlineOperations } = useContext(AppContext);
+    const { songs, setSongs, offlineOperations } = useContext(AppContext);
+    const localSong = typeof song.song_id === 'string' && song.song_id.startsWith('local:');
 
     const loadSongData = useCallback(async () => {
+        if (typeof song_id === 'string' && song_id.startsWith('local:')) {
+            try {
+                const remoteId = await resolveOfflineId(song_id);
+                if (remoteId !== song_id) {
+                    navigate(`/songs/${remoteId}`, { replace: true });
+                    return;
+                }
+                const queuedSong = songs.find(item => item.song_id === song_id);
+                if (queuedSong) {
+                    setSong(await applyQueuedSongChanges(queuedSong));
+                    setError(null);
+                } else {
+                    setError('Dieser offline angelegte Song ist nicht mehr verfügbar.');
+                }
+            } catch {
+                setError('Der offline angelegte Song konnte nicht geladen werden.');
+            }
+            return;
+        }
         try {
             const loadedSong = await applyQueuedSongChanges(await getSongDetails(song_id));
 
             setSong(loadedSong);
             setError(null);
-        } catch (err) {
+        } catch {
             setError('Diesen Song gibt es nicht (mehr).');
         }
-    }, [song_id]);
+    }, [song_id, songs, navigate]);
 
     useEffect(() => {
         loadSongData();
@@ -36,6 +56,9 @@ export default function SongDetails() {
     const handleUpdateSong = async (values) => {
         let updatedSong;
         try {
+            if (typeof song.song_id === 'string' && song.song_id.startsWith('local:')) {
+                throw new TypeError('Song wartet noch auf Synchronisierung.');
+            }
             updatedSong = await updateSong(song.song_id, {
                 ...values,
                 expected_version: song.version ?? 1,
@@ -47,7 +70,7 @@ export default function SongDetails() {
                     s => s.song_id === err.body.currentSong.song_id ? err.body.currentSong : s
                 ));
             }
-            if (!isNetworkFailure(err)) throw err;
+            if (!isRetryableRequestFailure(err)) throw err;
             const operation = await queueSongRename(song, values);
             updatedSong = { ...song, ...operation.values, pendingOffline: true };
         }
@@ -81,7 +104,7 @@ export default function SongDetails() {
                             initialValues={{ title: song.title, composer: song.composer }}
                             onSave={handleUpdateSong}
                             title="Song bearbeiten"
-                            onDelete={handleDeleteSong}
+                            onDelete={localSong ? undefined : handleDeleteSong}
                             deleteText={{
                                 button: 'Song löschen',
                                 confirm: 'Song mit allen Noten löschen? Er verschwindet auch aus allen Sammlungen.',
@@ -90,7 +113,9 @@ export default function SongDetails() {
                     </header>
 
                     <SongNoten song_id={song.song_id} />
-                    <SongSammlungen song={song} onChanged={loadSongData} />
+                    {localSong
+                        ? <p className="leer">Sammlungen können nach der Synchronisierung zugeordnet werden.</p>
+                        : <SongSammlungen song={song} onChanged={loadSongData} />}
                 </>
             )}
         </article>

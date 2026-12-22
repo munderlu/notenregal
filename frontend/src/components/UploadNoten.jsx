@@ -59,6 +59,9 @@ export default function UploadNoten({ song_id, onUploaded }) {
         setIsUploading(true);
         setStatus('Wird hochgeladen...');
         try {
+            if (typeof song_id === 'string' && song_id.startsWith('local:')) {
+                throw new TypeError('Song wartet noch auf Synchronisierung.');
+            }
             const neueNoten = await uploadNoten(song_id, formData, uploadId);
             onUploaded?.(neueNoten);
             setIsOpen(false);
@@ -68,14 +71,14 @@ export default function UploadNoten({ song_id, onUploaded }) {
                     const queued = await queuePdfUpload(song_id, instrument.trim(), selectedFile, uploadId);
                     onUploaded?.({
                         local_id: queued.id,
-                        song_id: Number(song_id),
+                        song_id,
                         instrument: instrument.trim(),
                         pendingOffline: true,
                     });
                     setStatus('Offline gespeichert. Der Upload wird automatisch synchronisiert.');
                     setIsOpen(false);
                 } catch {
-                    setStatus('Offline-Speichern fehlgeschlagen. Bitte erneut versuchen.');
+                    setStatus('Offline-Speichern fehlgeschlagen. Die Datei wurde nicht gespeichert. Bitte erneut versuchen.');
                 }
             } else {
                 setStatus(err.status === 401

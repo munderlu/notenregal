@@ -18,22 +18,32 @@ export default function SongNoten({ song_id }) {
     const [error, setError] = useState(null);
 
     const loadNoten = useCallback(async () => {
+        const localSong = typeof song_id === 'string' && song_id.startsWith('local:');
+        let remoteNoten = [];
+        let remoteError = null;
         try {
-            const [remoteNoten, operations] = await Promise.all([
-                getNoten(song_id),
-                listOfflineOperations(),
-            ]);
+            const operations = await listOfflineOperations();
+            if (!localSong) {
+                try {
+                    remoteNoten = await getNoten(song_id);
+                } catch (err) {
+                    remoteError = err;
+                }
+            }
             const pendingUploads = operations
-                .filter(operation => operation.type === 'upload' && operation.songId === Number(song_id))
+                .filter(operation => operation.type === 'upload' &&
+                    (operation.songId === song_id || operation.localSongId === song_id))
                 .map(operation => ({
                     local_id: operation.id,
-                    song_id: Number(song_id),
+                    song_id: song_id,
                     instrument: operation.instrument,
                     pendingOffline: true,
                 }));
             setNoten(sortNoten([...remoteNoten, ...pendingUploads]));
-            setError(null);
-        } catch (err) {
+            setError(remoteError
+                ? 'Bestehende Noten konnten nicht geladen werden; ausstehende Uploads sind unten aufgeführt.'
+                : null);
+        } catch {
             setError('Noten konnten nicht geladen werden.');
         }
     }, [song_id]);
