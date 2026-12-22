@@ -282,12 +282,14 @@ a.btn--primary:hover {
 .share-form .field,
 .share-unlock .field {
     display: grid;
-    width: min(100%, 34rem);
+    width: 100%;
     gap: var(--space-2);
 }
 
 .share-form input:not([type="checkbox"]),
 .share-unlock input {
+    box-sizing: border-box;
+    width: 100%;
     min-height: 2.5rem;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--rule);
@@ -296,8 +298,45 @@ a.btn--primary:hover {
     color: var(--ink);
 }
 
+.share-details {
+    display: grid;
+    box-sizing: border-box;
+    width: min(100%, 50rem);
+    gap: var(--space-4);
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--rule);
+    border-radius: calc(var(--radius) * 2);
+    background: var(--surface);
+}
+
+.share-details__heading h3 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.share-details__heading p {
+    margin: var(--space-1) 0 0;
+    color: var(--graphite);
+}
+
+.share-details__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+}
+
+.share-details__fields .field > span {
+    font-weight: 600;
+}
+
+.share-details__fields .form-field__optional {
+    margin-left: var(--space-1);
+    font-size: 0.85rem;
+}
+
 .share-picker {
     display: grid;
+    box-sizing: border-box;
     width: min(100%, 50rem);
     gap: var(--space-3);
     padding: clamp(1rem, 3vw, 1.5rem);
@@ -357,10 +396,10 @@ a.btn--primary:hover {
     pointer-events: none;
 }
 
-.share-search input {
+.share-picker .share-search input {
     width: 100%;
     min-height: 2.8rem;
-    padding: var(--space-2) var(--space-3) var(--space-2) 2.8rem;
+    padding: var(--space-2) var(--space-3) var(--space-2) 2.9rem;
     border: 1px solid var(--rule);
     border-radius: var(--radius);
     background: var(--paper);
@@ -368,7 +407,7 @@ a.btn--primary:hover {
     font: inherit;
 }
 
-.share-search input:focus-visible {
+.share-picker .share-search input:focus-visible {
     border-color: var(--focus);
     outline: 2px solid color-mix(in srgb, var(--focus) 25%, transparent);
     outline-offset: 1px;
@@ -423,6 +462,31 @@ a.btn--primary:hover {
     background: var(--hover);
     color: var(--graphite);
     font-size: 0.78rem;
+}
+
+.share-picker__tab-count {
+    flex: 0 0 auto;
+}
+
+.share-picker__tab[aria-selected="true"] .share-picker__tab-count {
+    background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+    color: var(--accent);
+}
+
+.share-form__submit {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    width: min(100%, 50rem);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--rule);
+}
+
+.share-form__submit > span {
+    color: var(--graphite);
+    font-size: 0.9rem;
 }
 
 .share-picker__panel {
@@ -856,6 +920,43 @@ a.btn--primary:hover {
 }
 
 @media (max-width: 600px) {
+    .share-details__fields {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
+    }
+
+    .share-picker__heading {
+        align-items: flex-start;
+    }
+
+    .share-picker__heading p {
+        max-width: 36ch;
+    }
+
+    .share-picker__tabs {
+        gap: 0;
+        margin-inline: calc(var(--space-2) * -1);
+    }
+
+    .share-picker__tab {
+        flex: 0 0 auto;
+        padding-inline: var(--space-2);
+        font-size: 0.88rem;
+    }
+
+    .share-choice__hint {
+        display: none;
+    }
+
+    .share-form__submit {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .share-form__submit .btn {
+        width: 100%;
+    }
+
     .site-header__inner {
         gap: var(--space-2);
         padding: 0 var(--space-3);

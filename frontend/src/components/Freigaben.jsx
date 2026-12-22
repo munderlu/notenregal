@@ -22,7 +22,6 @@ export default function Freigaben() {
     const [passwort, setPasswort] = useState('');
     const [suchbegriff, setSuchbegriff] = useState('');
     const [aktiverBereich, setAktiverBereich] = useState('songs');
-    const [listenTyp, setListenTyp] = useState('sammlungen');
     const [linkDialog, setLinkDialog] = useState(null);
     const [kopiert, setKopiert] = useState(false);
     const [fehler, setFehler] = useState('');
@@ -132,7 +131,8 @@ export default function Freigaben() {
     const bereiche = [
         { id: 'songs', label: 'Songs', count: auswahl.song_ids.length },
         { id: 'noten', label: 'Einzelne Noten', count: auswahl.noten_ids.length },
-        { id: 'sammlungen', label: 'Sammlungen & Setlisten', count: auswahl.sammlung_ids.length + auswahl.setlist_ids.length },
+        { id: 'sammlungen', label: 'Sammlungen', count: auswahl.sammlung_ids.length },
+        { id: 'setlisten', label: 'Setlisten', count: auswahl.setlist_ids.length },
     ];
 
     function toggleAllSongs() {
@@ -167,27 +167,37 @@ export default function Freigaben() {
             <section className="detail__section">
                 <h2 className="section-title">Neue Freigabe</h2>
                 <form className="share-form" onSubmit={erstellen}>
-                    <label className="field">
-                        <span>Titel</span>
-                        <input value={title} onChange={event => setTitle(event.target.value)} required maxLength={160} />
-                    </label>
-                    <label className="field">
-                        <span>Passwort (optional, mindestens 8 Zeichen)</span>
-                        <input type="password" autoComplete="new-password" minLength={8} maxLength={200}
-                            value={passwort} onChange={event => setPasswort(event.target.value)} />
-                    </label>
+                    <section className="share-details">
+                        <div className="share-details__heading">
+                            <h3>Freigabe einrichten</h3>
+                            <p>Vergib einen Namen und schütze den Link bei Bedarf mit einem Passwort.</p>
+                        </div>
+                        <div className="share-details__fields">
+                            <label className="field">
+                                <span>Titel</span>
+                                <input value={title} onChange={event => setTitle(event.target.value)}
+                                    placeholder="z. B. Konzertprogramm" required maxLength={160} />
+                            </label>
+                            <label className="field">
+                                <span>Passwort <span className="form-field__optional">Optional</span></span>
+                                <input type="password" autoComplete="new-password" minLength={8} maxLength={200}
+                                    placeholder="Mindestens 8 Zeichen"
+                                    value={passwort} onChange={event => setPasswort(event.target.value)} />
+                            </label>
+                        </div>
+                    </section>
                     <div className="share-picker">
                         <div className="share-picker__heading">
                             <div>
                                 <h3>Was möchtest du teilen?</h3>
-                                <p>Wähle Songs, einzelne Noten oder ganze Sammlungen.</p>
+                                <p>Wähle Songs, einzelne Noten, Sammlungen oder Setlisten.</p>
                             </div>
                             <span className="share-picker__total">{auswahlAnzahl} ausgewählt</span>
                         </div>
                         <label className="share-search">
                             <SearchIcon size={18} />
                             <span className="sr-only">Inhalte suchen</span>
-                            <input type="search" placeholder="Songs, Noten oder Sammlungen suchen"
+                            <input type="search" placeholder="Songs, Noten, Sammlungen oder Setlisten suchen"
                                 value={suchbegriff} onChange={event => setSuchbegriff(event.target.value)} />
                         </label>
                         <div className="share-picker__tabs" role="tablist" aria-label="Inhalt auswählen">
@@ -196,7 +206,7 @@ export default function Freigaben() {
                                     aria-selected={aktiverBereich === bereich.id}
                                     className={aktiverBereich === bereich.id ? 'share-picker__tab is-active' : 'share-picker__tab'}
                                     onClick={() => setAktiverBereich(bereich.id)}>
-                                    {bereich.label}<span>{bereich.count}</span>
+                                    {bereich.label}<span className="share-picker__tab-count">{bereich.count}</span>
                                 </button>
                             ))}
                         </div>
@@ -256,39 +266,30 @@ export default function Freigaben() {
                                 ) : <p className="share-picker__empty">{query ? 'Keine passenden Noten gefunden.' : 'Noch keine Noten vorhanden.'}</p>
                             )}
                             {aktiverBereich === 'sammlungen' && (
-                                <>
-                                    <div className="share-picker__subtabs" role="tablist" aria-label="Sammlungen oder Setlisten">
-                                        <button type="button" role="tab" aria-selected={listenTyp === 'sammlungen'}
-                                            className={listenTyp === 'sammlungen' ? 'is-active' : ''}
-                                            onClick={() => setListenTyp('sammlungen')}>Sammlungen <span>{auswahl.sammlung_ids.length}</span></button>
-                                        <button type="button" role="tab" aria-selected={listenTyp === 'setlisten'}
-                                            className={listenTyp === 'setlisten' ? 'is-active' : ''}
-                                            onClick={() => setListenTyp('setlisten')}>Setlisten <span>{auswahl.setlist_ids.length}</span></button>
-                                    </div>
-                                    {listenTyp === 'sammlungen' ? (
-                                        visibleCollections.length ? <div className="share-picker__items">
-                                            {visibleCollections.map(item => (
-                                                <label key={item.sammlung_id} className="share-choice">
-                                                    <input type="checkbox" checked={auswahl.sammlung_ids.includes(item.sammlung_id)}
-                                                        onChange={() => toggle('sammlung_ids', item.sammlung_id)} />
-                                                    <span className="share-choice__text"><strong>{item.name}</strong></span>
-                                                    <span className="share-choice__hint">Alle enthaltenen Noten</span>
-                                                </label>
-                                            ))}
-                                        </div> : <p className="share-picker__empty">{query ? 'Keine passenden Sammlungen gefunden.' : 'Noch keine Sammlungen vorhanden.'}</p>
-                                    ) : visibleSetlists.length ? <div className="share-picker__items">
-                                        {visibleSetlists.map(item => (
-                                            <label key={item.setlist_id} className="share-choice">
-                                                <input type="checkbox" checked={auswahl.setlist_ids.includes(item.setlist_id)}
-                                                    onChange={() => toggle('setlist_ids', item.setlist_id)} />
-                                                <span className="share-choice__text"><strong>{item.name}</strong>
-                                                    {item.datum && <small>{item.datum}</small>}
-                                                </span>
-                                                <span className="share-choice__hint">Alle Einträge</span>
-                                            </label>
-                                        ))}
-                                    </div> : <p className="share-picker__empty">{query ? 'Keine passenden Setlisten gefunden.' : 'Noch keine Setlisten vorhanden.'}</p>}
-                                </>
+                                visibleCollections.length ? <div className="share-picker__items">
+                                    {visibleCollections.map(item => (
+                                        <label key={item.sammlung_id} className="share-choice">
+                                            <input type="checkbox" checked={auswahl.sammlung_ids.includes(item.sammlung_id)}
+                                                onChange={() => toggle('sammlung_ids', item.sammlung_id)} />
+                                            <span className="share-choice__text"><strong>{item.name}</strong></span>
+                                            <span className="share-choice__hint">Alle enthaltenen Noten</span>
+                                        </label>
+                                    ))}
+                                </div> : <p className="share-picker__empty">{query ? 'Keine passenden Sammlungen gefunden.' : 'Noch keine Sammlungen vorhanden.'}</p>
+                            )}
+                            {aktiverBereich === 'setlisten' && (
+                                visibleSetlists.length ? <div className="share-picker__items">
+                                    {visibleSetlists.map(item => (
+                                        <label key={item.setlist_id} className="share-choice">
+                                            <input type="checkbox" checked={auswahl.setlist_ids.includes(item.setlist_id)}
+                                                onChange={() => toggle('setlist_ids', item.setlist_id)} />
+                                            <span className="share-choice__text"><strong>{item.name}</strong>
+                                                {item.datum && <small>{item.datum}</small>}
+                                            </span>
+                                            <span className="share-choice__hint">Alle Einträge</span>
+                                        </label>
+                                    ))}
+                                </div> : <p className="share-picker__empty">{query ? 'Keine passenden Setlisten gefunden.' : 'Noch keine Setlisten vorhanden.'}</p>
                             )}
                         </div>
                         <div className="share-picker__selected">
@@ -309,7 +310,10 @@ export default function Freigaben() {
                             ) : <p>Noch keine Inhalte ausgewählt.</p>}
                         </div>
                     </div>
-                    <button className="btn btn--primary" disabled={!title.trim() || !auswahlAnzahl}>Freigabe erstellen</button>
+                    <div className="share-form__submit">
+                        <span>{auswahlAnzahl ? `${auswahlAnzahl} Inhalte ausgewählt` : 'Wähle mindestens einen Inhalt aus.'}</span>
+                        <button className="btn btn--primary" disabled={!title.trim() || !auswahlAnzahl}>Freigabe erstellen</button>
+                    </div>
                 </form>
             </section>
             <section className="detail__section">
