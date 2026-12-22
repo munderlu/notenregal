@@ -183,17 +183,20 @@ export async function getSammlungDetails(sammlung_id) {
     }
 }
 
-export async function addSammlung(values) {
+export async function addSammlung(values, idempotencyKey) {
     try {
         const response = await apiFetch('/api/sammlungen', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
             },
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -209,7 +212,9 @@ export async function deleteSammlung(sammlung_id) {
             method: 'DELETE',
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return 1;
@@ -228,7 +233,9 @@ export async function updateSammlung(sammlung_id, values) {
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -246,7 +253,9 @@ export async function addSongToSammlung(song_id, sammlung_id) {
             method: 'PUT',
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
     } catch (err) {
         console.error("Error adding song to sammlung: ", err);
@@ -260,7 +269,9 @@ export async function deleteSongFromSammlung(song_id, sammlung_id) {
             method: 'DELETE',
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
     } catch (err) {
         console.error("Error removing song from sammlung: ", err);
@@ -324,7 +335,9 @@ export async function updateNoten(noten_id, values) {
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -340,7 +353,9 @@ export async function deleteNoten(noten_id) {
             method: 'DELETE',
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return 1;
@@ -394,17 +409,20 @@ export async function getSetlistDetails(setlist_id) {
     }
 }
 
-export async function addSetlist(values) {
+export async function addSetlist(values, idempotencyKey) {
     try {
         const response = await apiFetch('/api/setlisten', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
             },
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -424,7 +442,9 @@ export async function updateSetlist(setlist_id, values) {
             body: JSON.stringify(values),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();
@@ -461,7 +481,9 @@ export async function saveSetlistEintraege(setlist_id, noten_ids) {
             body: JSON.stringify({ noten_ids }),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
 
         return await response.json();

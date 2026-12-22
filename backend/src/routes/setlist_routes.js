@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db/index.js";
+import crypto from "node:crypto";
 
 export const setlistRouter = Router();
 
@@ -57,13 +58,50 @@ setlistRouter.post("/", (req, res) => {
         if (!geprueft.ok) {
             return res.status(400).json({ error: "Datum muss im Format JJJJ-MM-TT sein" });
         }
+        const requestKey = req.get("Idempotency-Key");
+        if (requestKey !== undefined && (requestKey.trim() === "" || requestKey.length > 200)) {
+            return res.status(400).json({ error: "Ungültiger Idempotency-Key." });
+        }
 
         const db = getDb();
-        const result = db
-            .prepare("INSERT INTO Setlisten (name, datum) VALUES (?, ?)")
-            .run(name.trim(), geprueft.wert);
-        const neu = db.prepare("SELECT *, 0 AS anzahl FROM Setlisten WHERE setlist_id = ?").get(result.lastInsertRowid);
-        res.status(201).json(neu);
+        const values = { name: name.trim(), datum: geprueft.wert };
+        const payloadHash = crypto.createHash("sha256").update(JSON.stringify(values)).digest("hex");
+        const create = db.transaction(() => {
+            if (requestKey) {
+                const existing = db.prepare(`
+                    SELECT r.payload_hash, sl.setlist_id
+                    FROM Setlist_Create_Requests r
+                    JOIN Setlisten sl ON sl.setlist_id = r.setlist_id
+                    WHERE r.request_key = ?
+                `).get(requestKey);
+                if (existing) {
+                    if (existing.payload_hash !== payloadHash) return { conflict: true };
+                    return {
+                        setlist: db.prepare("SELECT *, 0 AS anzahl FROM Setlisten WHERE setlist_id = ?")
+                            .get(existing.setlist_id),
+                        replay: true,
+                    };
+                }
+            }
+            const result = db.prepare("INSERT INTO Setlisten (name, datum) VALUES (?, ?)")
+                .run(values.name, values.datum);
+            const setlistId = Number(result.lastInsertRowid);
+            if (requestKey) {
+                db.prepare(`
+                    INSERT INTO Setlist_Create_Requests (request_key, payload_hash, setlist_id)
+                    VALUES (?, ?, ?)
+                `).run(requestKey, payloadHash, setlistId);
+            }
+            return {
+                setlist: db.prepare("SELECT *, 0 AS anzahl FROM Setlisten WHERE setlist_id = ?").get(setlistId),
+                replay: false,
+            };
+        });
+        const result = create();
+        if (result.conflict) {
+            return res.status(409).json({ error: "Idempotency-Key wurde bereits für eine andere Setlist verwendet." });
+        }
+        res.status(result.replay ? 200 : 201).json(result.setlist);
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: "Datenbankfehler" });

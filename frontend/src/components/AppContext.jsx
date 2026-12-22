@@ -8,7 +8,11 @@ import {
 } from '../helper/api';
 import {
     listOfflineOperations,
+    mergeQueuedCollections,
+    mergeQueuedSetlists,
     offlineQueueEvent,
+    overlayQueuedCollections,
+    overlayQueuedSetlists,
     overlayQueuedSongChanges,
     syncOfflineOperations,
 } from '../helper/offlineQueue';
@@ -48,6 +52,16 @@ export function AppProvider({ children }) {
                         };
                     }),
             ]);
+            setSammlungen(current => mergeQueuedCollections([
+                ...current.filter(collection =>
+                    !(typeof collection.sammlung_id === 'string' && collection.sammlung_id.startsWith('local:'))
+                ),
+            ], operations));
+            setSetlisten(current => mergeQueuedSetlists([
+                ...current.filter(setlist =>
+                    !(typeof setlist.setlist_id === 'string' && setlist.setlist_id.startsWith('local:'))
+                ),
+            ], operations));
         } catch (err) {
             console.error('Offline-Warteschlange konnte nicht gelesen werden:', err);
             setOfflineQueueError('Die Offline-Warteschlange konnte nicht gelesen werden. Gespeicherte Änderungen sind möglicherweise nicht sichtbar.');
@@ -88,8 +102,14 @@ export function AppProvider({ children }) {
         await syncOfflineOperations();
         await refreshOfflineOperations();
         try {
-            const serverSongs = await getAllSongs();
+            const [serverSongs, serverCollections, serverSetlists] = await Promise.all([
+                getAllSongs(),
+                getAllSammlungen(),
+                getAllSetlisten(),
+            ]);
             setSongs(await overlayQueuedSongChanges(serverSongs));
+            setSammlungen(await overlayQueuedCollections(serverCollections));
+            setSetlisten(await overlayQueuedSetlists(serverSetlists));
         } catch {
             // Offline-Änderungen bleiben lokal sichtbar; reguläre Datenfehler werden separat angezeigt.
         }
@@ -143,8 +163,8 @@ export function AppProvider({ children }) {
                 ]);
 
                 setSongs(await overlayQueuedSongChanges(songsResponse));
-                setSammlungen(sammlungenResponse);
-                setSetlisten(setlistenResponse);
+                setSammlungen(await overlayQueuedCollections(sammlungenResponse));
+                setSetlisten(await overlayQueuedSetlists(setlistenResponse));
                 setError(null);
             } catch (err) {
                 setError('Daten konnten nicht geladen werden.');

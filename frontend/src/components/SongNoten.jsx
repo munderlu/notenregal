@@ -55,7 +55,13 @@ export default function SongNoten({ song_id }) {
     }, [loadNoten]);
 
     const handleUploaded = (neueNoten) => {
-        setNoten(prev => sortNoten([...prev, neueNoten]));
+        setNoten(prev => sortNoten([
+            ...prev.filter(note =>
+                note.noten_id !== neueNoten.noten_id &&
+                note.local_id !== neueNoten.local_id
+            ),
+            neueNoten,
+        ]));
         setError(null);
     };
 
@@ -85,10 +91,14 @@ export default function SongNoten({ song_id }) {
                     {noten.map(n => (
                     <li key={n.noten_id ?? n.local_id} className="noten__zeile">
                         {n.pendingOffline ? (
-                            <span className="noten__link" aria-label="PDF wartet auf Upload">
+                            <Link
+                                to={`/offline/pdf/${n.local_id}`}
+                                className="noten__link"
+                                aria-label={`${n.instrument}: PDF offline ansehen`}
+                            >
                                 <span className="noten__blatt" aria-hidden="true" />
-                                <span className="noten__instrument">{n.instrument} (wartet auf Upload)</span>
-                            </span>
+                                <span className="noten__instrument">{n.instrument} (offline ansehen, wartet auf Upload)</span>
+                            </Link>
                         ) : (
                             <Link
                                 to={`/songs/${song_id}/noten/${n.noten_id}`}

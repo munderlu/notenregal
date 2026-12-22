@@ -19,6 +19,54 @@ describe('Songs-Routen', () => {
         cookie = `${COOKIE_NAME}=${sitzungAnlegen()}`;
     });
 
+    describe('Idempotente offlinefähige Stammdaten', () => {
+        let cookie;
+
+        beforeEach(() => {
+            getDb().prepare('DELETE FROM Songs').run();
+            getDb().prepare('DELETE FROM Song_Sammlung').run();
+            getDb().prepare('DELETE FROM Sammlungen').run();
+            getDb().prepare('DELETE FROM Setlisten').run();
+            getDb().prepare('DELETE FROM Sitzungen').run();
+            cookie = `${COOKIE_NAME}=${sitzungAnlegen()}`;
+        });
+
+        it('legt eine Sammlung bei erneutem Request-Key nur einmal an', async () => {
+            const first = await request(app)
+                .post('/api/sammlungen')
+                .set('Cookie', cookie)
+                .set('Idempotency-Key', 'collection-request-1')
+                .send({ name: 'Probe' });
+            const replay = await request(app)
+                .post('/api/sammlungen')
+                .set('Cookie', cookie)
+                .set('Idempotency-Key', 'collection-request-1')
+                .send({ name: 'Probe' });
+
+            expect(first.status).toBe(201);
+            expect(replay.status).toBe(200);
+            expect(replay.body.sammlung_id).toBe(first.body.sammlung_id);
+        });
+
+        it('legt eine Setlist bei erneutem Request-Key nur einmal an', async () => {
+            const values = { name: 'Sommerprobe', datum: '2026-07-01' };
+            const first = await request(app)
+                .post('/api/setlisten')
+                .set('Cookie', cookie)
+                .set('Idempotency-Key', 'setlist-request-1')
+                .send(values);
+            const replay = await request(app)
+                .post('/api/setlisten')
+                .set('Cookie', cookie)
+                .set('Idempotency-Key', 'setlist-request-1')
+                .send(values);
+
+            expect(first.status).toBe(201);
+            expect(replay.status).toBe(200);
+            expect(replay.body.setlist_id).toBe(first.body.setlist_id);
+        });
+    });
+
     it('GET /api/songs liefert eine leere Liste', async () => {
         const res = await request(app).get('/api/songs').set('Cookie', cookie);
         expect(res.status).toBe(200);

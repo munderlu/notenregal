@@ -9,6 +9,7 @@ import Setlisten from './components/Setlisten'
 import SetlistDetails from './components/SetlistDetails'
 import Login from './components/Login'
 import OfflineQueueStatus from './components/OfflineQueueStatus'
+import OfflinePdfViewer from './components/OfflinePdfViewer'
 import { AppContext, AppProvider } from './components/AppContext'
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useContext } from 'react'
@@ -53,6 +54,7 @@ function App() {
                         <Route path="/setlisten/:setlist_id" element={<SetlistDetails />} />
                         <Route path="/setlisten/:setlist_id/spielen/:position" element={<NotenViewer />} />
                         <Route path="/offline" element={<OfflineQueueStatus />} />
+                        <Route path="/offline/pdf/:operationId" element={<OfflinePdfViewer />} />
                     </Route>
                 </Routes>
             </BrowserRouter>

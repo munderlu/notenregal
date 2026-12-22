@@ -1,11 +1,12 @@
 import { useContext, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppContext } from "./AppContext";
-import { addSetlist } from "../helper/api";
+import { addSetlist, isRetryableRequestFailure } from "../helper/api";
 import { kalenderblatt, heuteIso, formatDatum } from "../helper/datum";
 import UpdateDialogue from "./UpdateDialogue";
 import SearchField from "./SearchField";
 import { PlusIcon } from "./Icons";
+import { queueSetlistCreate } from "../helper/offlineQueue";
 
 export const setlistFields = [
     { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'z. B. Sommerkonzert' },
@@ -41,9 +42,17 @@ export default function Setlisten() {
     ].filter(g => g.liste.length > 0);
 
     const handleAdd = async ({ name, datum }) => {
-        const neu = await addSetlist({ name: name.trim(), datum: datum || null });
+        const values = { name: name.trim(), datum: datum || null };
+        const requestId = crypto.randomUUID();
+        let neu;
+        try {
+            neu = await addSetlist(values, requestId);
+        } catch (error) {
+            if (!isRetryableRequestFailure(error)) throw error;
+            neu = await queueSetlistCreate(values, requestId);
+        }
 
-        setSetlisten(prev => [...prev, neu]);
+        setSetlisten(prev => [...prev.filter(item => item.setlist_id !== neu.setlist_id), neu]);
         navigate(`/setlisten/${neu.setlist_id}`);
     };
 

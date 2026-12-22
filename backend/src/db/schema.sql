@@ -30,10 +30,22 @@ CREATE TABLE IF NOT EXISTS Sammlungen (
     name         TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS Sammlung_Create_Requests (
+    request_key TEXT PRIMARY KEY,
+    payload_hash TEXT NOT NULL,
+    sammlung_id INTEGER NOT NULL REFERENCES Sammlungen (sammlung_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS Setlisten (
     setlist_id  INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     datum       TEXT  -- ISO-8601, z. B. '2026-10-15'
+);
+
+CREATE TABLE IF NOT EXISTS Setlist_Create_Requests (
+    request_key TEXT PRIMARY KEY,
+    payload_hash TEXT NOT NULL,
+    setlist_id INTEGER NOT NULL REFERENCES Setlisten (setlist_id) ON DELETE CASCADE
 );
 
 -- Öffentliche Freigabe über einen Link, optional mit Passwort.

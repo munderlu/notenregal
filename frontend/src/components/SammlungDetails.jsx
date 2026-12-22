@@ -3,7 +3,7 @@ import { useState, useEffect, useContext } from "react";
 import { AppContext } from "./AppContext";
 import {
     getSammlungDetails, updateSammlung, deleteSammlung,
-    addSong, addSongToSammlung, deleteSongFromSammlung,
+    addSong, addSongToSammlung, deleteSongFromSammlung, isRetryableRequestFailure,
 } from "../helper/api";
 import { einbandFarbe } from "../helper/einband";
 import UpdateDialogue from "./UpdateDialogue";
@@ -12,6 +12,14 @@ import UpdateZuordnung from "./UpdateZuordnung";
 import SearchField from "./SearchField";
 import { filterSongs } from "./SongList";
 import { sammlungFields } from "./SammlungenList";
+import {
+    listOfflineOperations,
+    offlineQueueEvent,
+    queueCollectionRename,
+    queueSongCollection,
+    queueSongCreate,
+    resolveOfflineId,
+} from "../helper/offlineQueue";
 
 const songTexts = {
     button: 'Songs zuordnen',
@@ -32,25 +40,75 @@ export default function SammlungDetails() {
     const [searchTerm, setSearchTerm] = useState('');
     const navigate = useNavigate();
 
-    const { songs, setSongs, setSammlungen } = useContext(AppContext);
+    const { songs, setSongs, sammlungen, setSammlungen } = useContext(AppContext);
 
     const loadSammlungData = async () => {
         try {
-            const loadedSammlung = await getSammlungDetails(sammlung_id);
-
-            setSammlung(loadedSammlung);
+            const operations = await listOfflineOperations();
+            const local = String(sammlung_id).startsWith('local:');
+            if (local) {
+                const remoteId = await resolveOfflineId(sammlung_id);
+                if (remoteId !== sammlung_id) {
+                    navigate(`/sammlungen/${remoteId}`, { replace: true });
+                    return;
+                }
+            }
+            const create = operations.find(item =>
+                item.type === 'createCollection' && item.localCollectionId === sammlung_id
+            );
+            const base = local
+                ? (sammlungen.find(item => item.sammlung_id === sammlung_id) ?? create)
+                : await getSammlungDetails(sammlung_id).catch(() =>
+                    sammlungen.find(item => item.sammlung_id === sammlung_id)
+                );
+            if (!base) throw new Error('Sammlung nicht verfügbar');
+            const rename = operations
+                .filter(item => item.type === 'renameCollection' && item.collectionId === sammlung_id)
+                .sort((a, b) => b.createdAt - a.createdAt)[0];
+            const membership = new Map((base.songs ?? []).map(song => [song.song_id, song]));
+            for (const operation of operations
+                .filter(item =>
+                    (item.type === 'addSongCollection' || item.type === 'removeSongCollection') &&
+                    item.collectionId === sammlung_id
+                )
+                .sort((a, b) => a.createdAt - b.createdAt)) {
+                if (operation.type === 'removeSongCollection') {
+                    membership.delete(operation.songId);
+                } else {
+                    const song = songs.find(item => item.song_id === operation.songId);
+                    if (song) membership.set(song.song_id, song);
+                }
+            }
+            setSammlung({
+                ...(create ? { sammlung_id, ...create.values } : base),
+                ...(rename?.values ?? {}),
+                songs: [...membership.values()],
+                pendingOffline: Boolean(create || rename),
+            });
             setError(null);
-        } catch (err) {
-            setError('Diese Sammlung gibt es nicht (mehr).');
+        } catch {
+            setError('Diese Sammlung gibt es nicht (mehr) oder sie ist offline nicht verfügbar.');
         }
     };
 
     useEffect(() => {
         loadSammlungData();
-    }, [sammlung_id]);
+        window.addEventListener(offlineQueueEvent, loadSammlungData);
+        return () => window.removeEventListener(offlineQueueEvent, loadSammlungData);
+    }, [sammlung_id, sammlungen, songs]);
 
     const handleUpdateSammlung = async (values) => {
-        const updatedSammlung = await updateSammlung(sammlung.sammlung_id, values);
+        let updatedSammlung;
+        try {
+            if (String(sammlung.sammlung_id).startsWith('local:')) {
+                throw new TypeError('Lokale Sammlung');
+            }
+            updatedSammlung = await updateSammlung(sammlung.sammlung_id, values);
+        } catch (error) {
+            if (!isRetryableRequestFailure(error)) throw error;
+            await queueCollectionRename(sammlung.sammlung_id, values);
+            updatedSammlung = { ...sammlung, ...values, pendingOffline: true };
+        }
 
         setSammlung(prev => ({ ...prev, ...updatedSammlung }));
         setSammlungen(prev => prev.map(
@@ -66,23 +124,59 @@ export default function SammlungDetails() {
     };
 
     const handleCreateSong = async (title) => {
-        const neuerSong = await addSong({ title });
+        const values = { title };
+        const requestId = crypto.randomUUID();
+        let neuerSong;
+        try {
+            neuerSong = await addSong(values, requestId);
+        } catch (error) {
+            if (!isRetryableRequestFailure(error)) throw error;
+            neuerSong = await queueSongCreate(values, requestId);
+        }
 
-        setSongs(prev => [...prev, neuerSong]);
+        setSongs(prev => [...prev.filter(song => song.song_id !== neuerSong.song_id), neuerSong]);
         return neuerSong.song_id;
     };
 
     const handleSaveSongs = async (toAdd, toDelete) => {
         await Promise.all([
-            ...toAdd.map(id => addSongToSammlung(id, sammlung.sammlung_id)),
-            ...toDelete.map(id => deleteSongFromSammlung(id, sammlung.sammlung_id)),
+            ...toAdd.map(async id => {
+                try {
+                    if (String(sammlung.sammlung_id).startsWith('local:') || String(id).startsWith('local:')) {
+                        throw new TypeError('Lokale Zuordnung');
+                    }
+                    await addSongToSammlung(id, sammlung.sammlung_id);
+                } catch (error) {
+                    if (!isRetryableRequestFailure(error)) throw error;
+                    await queueSongCollection(id, sammlung.sammlung_id, 'add');
+                }
+            }),
+            ...toDelete.map(async id => {
+                try {
+                    if (String(sammlung.sammlung_id).startsWith('local:') || String(id).startsWith('local:')) {
+                        throw new TypeError('Lokale Zuordnung');
+                    }
+                    await deleteSongFromSammlung(id, sammlung.sammlung_id);
+                } catch (error) {
+                    if (!isRetryableRequestFailure(error)) throw error;
+                    await queueSongCollection(id, sammlung.sammlung_id, 'remove');
+                }
+            }),
         ]);
         await loadSammlungData();
     };
 
     const handleRemoveSong = async (song_id) => {
         try {
-            await deleteSongFromSammlung(song_id, sammlung.sammlung_id);
+            try {
+                if (String(sammlung.sammlung_id).startsWith('local:') || String(song_id).startsWith('local:')) {
+                    throw new TypeError('Lokale Zuordnung');
+                }
+                await deleteSongFromSammlung(song_id, sammlung.sammlung_id);
+            } catch (error) {
+                if (!isRetryableRequestFailure(error)) throw error;
+                await queueSongCollection(song_id, sammlung.sammlung_id, 'remove');
+            }
 
             setSammlung(prev => ({ ...prev, songs: prev.songs.filter(song => song.song_id !== song_id) }));
             setError(null);
@@ -115,7 +209,7 @@ export default function SammlungDetails() {
                             initialValues={{ name: sammlung.name }}
                             onSave={handleUpdateSammlung}
                             title="Sammlung bearbeiten"
-                            onDelete={handleDeleteSammlung}
+                            onDelete={String(sammlung.sammlung_id).startsWith('local:') ? undefined : handleDeleteSammlung}
                             deleteText={{
                                 button: 'Sammlung löschen',
                                 confirm: 'Sammlung löschen? Die Songs und ihre Noten bleiben erhalten.',

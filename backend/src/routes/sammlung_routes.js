@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db/index.js";
+import crypto from "node:crypto";
 
 export const sammlungsRouter = Router();
 
@@ -23,13 +24,49 @@ sammlungsRouter.post("/", (req, res) => {
         if (typeof name !== "string" || name.trim() === "") {
             return res.status(400).json({ error: "Name ist erforderlich" });
         }
+        const requestKey = req.get("Idempotency-Key");
+        if (requestKey !== undefined && (requestKey.trim() === "" || requestKey.length > 200)) {
+            return res.status(400).json({ error: "Ungültiger Idempotency-Key." });
+        }
 
         const db = getDb();
-        const result = db
-            .prepare("INSERT INTO Sammlungen (name) VALUES (?)")
-            .run(name.trim());
-        const newSammlung = db.prepare("SELECT * FROM Sammlungen WHERE sammlung_id = ?").get(result.lastInsertRowid);
-        res.status(201).json(newSammlung);
+        const normalizedName = name.trim();
+        const payloadHash = crypto.createHash("sha256").update(normalizedName).digest("hex");
+        const create = db.transaction(() => {
+            if (requestKey) {
+                const existing = db.prepare(`
+                    SELECT r.payload_hash, s.*
+                    FROM Sammlung_Create_Requests r
+                    JOIN Sammlungen s ON s.sammlung_id = r.sammlung_id
+                    WHERE r.request_key = ?
+                `).get(requestKey);
+                if (existing) {
+                    if (existing.payload_hash !== payloadHash) return { conflict: true };
+                    return {
+                        collection: db.prepare("SELECT * FROM Sammlungen WHERE sammlung_id = ?")
+                            .get(existing.sammlung_id),
+                        replay: true,
+                    };
+                }
+            }
+            const result = db.prepare("INSERT INTO Sammlungen (name) VALUES (?)").run(normalizedName);
+            const sammlungId = Number(result.lastInsertRowid);
+            if (requestKey) {
+                db.prepare(`
+                    INSERT INTO Sammlung_Create_Requests (request_key, payload_hash, sammlung_id)
+                    VALUES (?, ?, ?)
+                `).run(requestKey, payloadHash, sammlungId);
+            }
+            return {
+                collection: db.prepare("SELECT * FROM Sammlungen WHERE sammlung_id = ?").get(sammlungId),
+                replay: false,
+            };
+        });
+        const result = create();
+        if (result.conflict) {
+            return res.status(409).json({ error: "Idempotency-Key wurde bereits für eine andere Sammlung verwendet." });
+        }
+        res.status(result.replay ? 200 : 201).json(result.collection);
     }
     catch (err) {
         console.error(err);

@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import { getAlleNoten } from "../helper/api";
 import SearchField from "./SearchField";
 import { PlusIcon, CheckIcon } from "./Icons";
+import { useContext } from "react";
+import { AppContext } from "./AppContext";
+import { listOfflineOperations } from "../helper/offlineQueue";
 
 /*
  * Dialog „Noten hinzufügen“ für Setlisten.
@@ -12,6 +15,7 @@ import { PlusIcon, CheckIcon } from "./Icons";
  *   onHinzufuegen – async (noten) => void; noten = { noten_id, instrument, song_id, title, composer }
  */
 export default function NotenAuswahl({ onHinzufuegen }) {
+    const { songs: contextSongs } = useContext(AppContext);
     const [isOpen, setIsOpen] = useState(false);
     const [noten, setNoten] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -31,10 +35,27 @@ export default function NotenAuswahl({ onHinzufuegen }) {
         setError(null);
         dialog.showModal();
 
-        getAlleNoten()
-            .then(setNoten)
+        Promise.all([getAlleNoten().catch(() => []), listOfflineOperations()])
+            .then(([remoteNotes, operations]) => {
+                const pending = operations
+                    .filter(operation => operation.type === 'upload')
+                    .map(operation => {
+                        const song = contextSongs.find(item =>
+                            item.song_id === operation.songId || item.song_id === operation.localSongId
+                        );
+                        return {
+                            noten_id: `local:${operation.id}`,
+                            song_id: operation.songId,
+                            title: song?.title ?? 'Offline-Song',
+                            composer: song?.composer ?? null,
+                            instrument: operation.instrument,
+                            pendingOffline: true,
+                        };
+                    });
+                setNoten([...remoteNotes, ...pending]);
+            })
             .catch(() => setError('Noten konnten nicht geladen werden.'));
-    }, [isOpen]);
+    }, [isOpen, contextSongs]);
 
     // Noten nach Song gruppieren und filtern
     const search = searchTerm.trim().toLowerCase();

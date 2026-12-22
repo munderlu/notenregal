@@ -75,12 +75,21 @@ export async function listOfflineOperations() {
     return transact(OPERATIONS, 'readonly', transaction => transaction.objectStore(OPERATIONS).getAll());
 }
 
+export async function getOfflineOperation(id) {
+    return transact(OPERATIONS, 'readonly', transaction => transaction.objectStore(OPERATIONS).get(id));
+}
+
 export async function resolveOfflineId(id) {
     if (!lokaleId(id)) return id;
     const mapping = await transact(MAPPINGS, 'readonly', transaction =>
         transaction.objectStore(MAPPINGS).get(id)
     );
     return mapping?.remoteId ?? id;
+}
+
+export async function getOfflineMapping(localId) {
+    if (!lokaleId(localId)) return null;
+    return transact(MAPPINGS, 'readonly', transaction => transaction.objectStore(MAPPINGS).get(localId));
 }
 
 export async function queueSongCreate(values, id = neueId()) {
@@ -103,6 +112,96 @@ export async function queueSongCreate(values, id = neueId()) {
         sammlungen: [],
         pendingOffline: true,
     };
+}
+
+export async function queueCollectionCreate(values, id = neueId()) {
+    const localCollectionId = `local:${id}`;
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id,
+        type: 'createCollection',
+        localCollectionId,
+        values: { name: values.name },
+        status: 'pending',
+        createdAt: Date.now(),
+    }));
+    signalQueueChanged();
+    return { sammlung_id: localCollectionId, name: values.name, songs: [], pendingOffline: true };
+}
+
+export async function queueCollectionRename(collectionId, values) {
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id: neueId(),
+        type: 'renameCollection',
+        collectionId,
+        values: { name: values.name },
+        status: 'pending',
+        createdAt: Date.now(),
+    }));
+    signalQueueChanged();
+}
+
+export async function queueSongCollection(songId, collectionId, action = 'add') {
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id: neueId(),
+        type: action === 'add' ? 'addSongCollection' : 'removeSongCollection',
+        songId,
+        collectionId,
+        status: 'pending',
+        createdAt: Date.now(),
+    }));
+    signalQueueChanged();
+}
+
+export async function queueSetlistCreate(values, id = neueId()) {
+    const localSetlistId = `local:${id}`;
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id,
+        type: 'createSetlist',
+        localSetlistId,
+        values: { name: values.name, datum: values.datum ?? null },
+        status: 'pending',
+        createdAt: Date.now(),
+    }));
+    signalQueueChanged();
+    return {
+        setlist_id: localSetlistId,
+        ...values,
+        anzahl: 0,
+        eintraege: [],
+        pendingOffline: true,
+    };
+}
+
+export async function queueSetlistUpdate(setlistId, values) {
+    const operations = await listOfflineOperations();
+    const existing = operations.find(operation =>
+        operation.type === 'updateSetlist' && operation.setlistId === setlistId && operation.status === 'pending'
+    );
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id: existing?.id ?? neueId(),
+        type: 'updateSetlist',
+        setlistId,
+        values,
+        status: 'pending',
+        createdAt: existing?.createdAt ?? Date.now(),
+    }));
+    signalQueueChanged();
+}
+
+export async function queueSetlistEntries(setlistId, noteIds) {
+    const operations = await listOfflineOperations();
+    const existing = operations.find(operation =>
+        operation.type === 'setlistEntries' && operation.setlistId === setlistId && operation.status === 'pending'
+    );
+    await transact(OPERATIONS, 'readwrite', transaction => transaction.objectStore(OPERATIONS).put({
+        id: existing?.id ?? neueId(),
+        type: 'setlistEntries',
+        setlistId,
+        noteIds,
+        status: 'pending',
+        createdAt: existing?.createdAt ?? Date.now(),
+    }));
+    signalQueueChanged();
 }
 
 export async function queueSongRename(song, values) {
@@ -133,6 +232,7 @@ export async function queuePdfUpload(songId, instrument, file, id = neueId()) {
         type: 'upload',
         songId,
         localSongId: lokaleId(songId) ? songId : undefined,
+        localId: `local:${id}`,
         instrument,
         file,
         fileName: file.name,
@@ -228,17 +328,29 @@ export async function retryOfflineRename(operation) {
     return retryOfflineOperation(operation);
 }
 
-async function completeCreate(operation, remoteId) {
+async function completeCreate(operation, remoteId, remoteSongId) {
     await transact([OPERATIONS, MAPPINGS], 'readwrite', transaction => {
         const operationsStore = transaction.objectStore(OPERATIONS);
         const mappingsStore = transaction.objectStore(MAPPINGS);
         const getOperation = operationsStore.get(operation.id);
         getOperation.onsuccess = () => {
-            mappingsStore.put({ localId: operation.localSongId ?? operation.localId, remoteId });
+            const localId = operation.localSongId
+                ?? operation.localCollectionId
+                ?? operation.localSetlistId
+                ?? operation.localId;
+            if (localId) {
+                mappingsStore.put({
+                    localId,
+                    remoteId,
+                    ...(remoteSongId ? { songId: remoteSongId } : {}),
+                });
+            }
             if (!getOperation.result) {
                 const cancelType = operation.type === 'createSong'
                     ? 'deleteSong'
-                    : operation.type === 'createNote' ? 'deleteNote' : 'deleteLink';
+                    : operation.type === 'createNote' ? 'deleteNote'
+                        : operation.type === 'createLink' ? 'deleteLink' : null;
+                if (!cancelType) return;
                 operationsStore.put({
                     id: neueId(),
                     type: cancelType,
@@ -251,7 +363,7 @@ async function completeCreate(operation, remoteId) {
             }
 
             operationsStore.delete(operation.id);
-            const localId = operation.localSongId ?? operation.localId;
+            if (!localId) return;
             const all = operationsStore.getAll();
             all.onsuccess = () => {
                 for (const queued of all.result) {
@@ -324,6 +436,68 @@ async function sendOperation(operation) {
             }),
         });
     }
+    if (operation.type === 'createCollection') {
+        return fetch('/api/sammlungen', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': operation.id,
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(operation.values),
+        });
+    }
+    if (operation.type === 'renameCollection') {
+        const collectionId = await resolveOfflineId(operation.collectionId);
+        if (lokaleId(collectionId)) return null;
+        return fetch(`/api/sammlungen/${collectionId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(operation.values),
+        });
+    }
+    if (operation.type === 'addSongCollection' || operation.type === 'removeSongCollection') {
+        const songId = await resolveOfflineId(operation.songId);
+        const collectionId = await resolveOfflineId(operation.collectionId);
+        if (lokaleId(songId) || lokaleId(collectionId)) return null;
+        return fetch(`/api/sammlungen/${collectionId}/songs/${songId}`, {
+            method: operation.type === 'addSongCollection' ? 'PUT' : 'DELETE',
+            credentials: 'same-origin',
+        });
+    }
+    if (operation.type === 'createSetlist') {
+        return fetch('/api/setlisten', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': operation.id,
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(operation.values),
+        });
+    }
+    if (operation.type === 'updateSetlist') {
+        const setlistId = await resolveOfflineId(operation.setlistId);
+        if (lokaleId(setlistId)) return null;
+        return fetch(`/api/setlisten/${setlistId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(operation.values),
+        });
+    }
+    if (operation.type === 'setlistEntries') {
+        const setlistId = await resolveOfflineId(operation.setlistId);
+        const noteIds = await Promise.all(operation.noteIds.map(resolveOfflineId));
+        if (lokaleId(setlistId) || noteIds.some(lokaleId)) return null;
+        return fetch(`/api/setlisten/${setlistId}/eintraege`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ noten_ids: noteIds.map(Number) }),
+        });
+    }
     if (operation.type === 'upload') {
         const songId = await resolveOfflineId(operation.songId);
         if (lokaleId(songId)) return null;
@@ -374,23 +548,38 @@ async function runSync() {
             .sort((a, b) => a.createdAt - b.createdAt);
         let operation;
         for (const candidate of operations) {
-            if (candidate.type === 'upload' || candidate.type === 'rename') {
-                if (lokaleId(candidate.songId)) {
-                    const createSong = operations.find(item =>
-                        item.type === 'createSong' && item.localSongId === candidate.songId
-                    );
-                    if (createSong) {
-                        operation = createSong;
-                        break;
-                    }
-                    const mappedId = await resolveOfflineId(candidate.songId);
-                    if (lokaleId(mappedId)) continue;
-                    operation = { ...candidate, songId: mappedId };
-                    await transact(OPERATIONS, 'readwrite', transaction =>
-                        transaction.objectStore(OPERATIONS).put(operation)
-                    );
+            const dependencies = candidate.type === 'upload' || candidate.type === 'rename'
+                ? [candidate.songId]
+                : candidate.type === 'renameCollection'
+                    ? [candidate.collectionId]
+                    : candidate.type === 'addSongCollection' || candidate.type === 'removeSongCollection'
+                        ? [candidate.songId, candidate.collectionId]
+                        : candidate.type === 'updateSetlist'
+                            ? [candidate.setlistId]
+                            : candidate.type === 'setlistEntries'
+                                ? [candidate.setlistId, ...candidate.noteIds]
+                                : [];
+            let blockedDependency = null;
+            for (const dependency of dependencies) {
+                const resolved = await resolveOfflineId(dependency);
+                if (!lokaleId(resolved)) continue;
+                const create = operations.find(item =>
+                    (item.localSongId === dependency ||
+                        item.localCollectionId === dependency ||
+                        item.localSetlistId === dependency ||
+                        item.localId === dependency) &&
+                    item.status === 'pending'
+                );
+                if (create) {
+                    operation = create;
                     break;
                 }
+                blockedDependency = dependency;
+            }
+            if (operation) break;
+            if (blockedDependency) {
+                await markFailed(candidate, `Abhängiger Offline-Eintrag ${blockedDependency} konnte nicht aufgelöst werden.`);
+                continue;
             }
             operation = candidate;
             break;
@@ -439,7 +628,8 @@ async function runSync() {
             continue;
         }
 
-        if (operation.type === 'createSong' || operation.type === 'createNote' || operation.type === 'createLink') {
+        if (['createSong', 'createCollection', 'createSetlist', 'createNote', 'createLink', 'upload']
+            .includes(operation.type)) {
             let result;
             try {
                 result = await response.json();
@@ -447,9 +637,12 @@ async function runSync() {
                 return;
             }
             const remoteId = operation.type === 'createSong' ? result.song_id
-                : operation.type === 'createNote' ? result.notiz_id : result.link_id;
+                : operation.type === 'createCollection' ? result.sammlung_id
+                    : operation.type === 'createSetlist' ? result.setlist_id
+                        : operation.type === 'createNote' ? result.notiz_id
+                            : operation.type === 'createLink' ? result.link_id : result.noten_id;
             if (!Number.isSafeInteger(Number(remoteId)) || Number(remoteId) < 1) return;
-            await completeCreate(operation, remoteId);
+            await completeCreate(operation, Number(remoteId), result.song_id);
             continue;
         }
 
@@ -499,6 +692,74 @@ export async function overlayQueuedSongChanges(songs) {
             };
         });
     return [...updatedSongs, ...localSongs];
+}
+
+export async function overlayQueuedCollections(collections) {
+    return mergeQueuedCollections(collections, await listOfflineOperations());
+}
+
+export function mergeQueuedCollections(collections, operations) {
+    const updated = collections.map(collection => {
+        const rename = operations
+            .filter(operation => operation.type === 'renameCollection' &&
+                operation.collectionId === collection.sammlung_id)
+            .sort((a, b) => b.createdAt - a.createdAt)[0];
+        return rename
+            ? { ...collection, ...rename.values, pendingOffline: true }
+            : collection;
+    });
+    const local = operations
+        .filter(operation => operation.type === 'createCollection')
+        .map(operation => {
+            const rename = operations
+                .filter(item => item.type === 'renameCollection' &&
+                    item.collectionId === operation.localCollectionId)
+                .sort((a, b) => b.createdAt - a.createdAt)[0];
+            return {
+                sammlung_id: operation.localCollectionId,
+                ...operation.values,
+                ...(rename?.values ?? {}),
+                pendingOffline: true,
+            };
+        });
+    return [...updated, ...local];
+}
+
+export async function overlayQueuedSetlists(setlists) {
+    return mergeQueuedSetlists(setlists, await listOfflineOperations());
+}
+
+export function mergeQueuedSetlists(setlists, operations) {
+    const updated = setlists.map(setlist => {
+        const rename = operations
+            .filter(operation => operation.type === 'updateSetlist' &&
+                operation.setlistId === setlist.setlist_id)
+            .sort((a, b) => b.createdAt - a.createdAt)[0];
+        return rename
+            ? { ...setlist, ...rename.values, pendingOffline: true }
+            : setlist;
+    });
+    const local = operations
+        .filter(operation => operation.type === 'createSetlist')
+        .map(operation => {
+            const update = operations
+                .filter(item => item.type === 'updateSetlist' &&
+                    item.setlistId === operation.localSetlistId)
+                .sort((a, b) => b.createdAt - a.createdAt)[0];
+            const entries = operations
+                .filter(item => item.type === 'setlistEntries' &&
+                    item.setlistId === operation.localSetlistId)
+                .sort((a, b) => b.createdAt - a.createdAt)[0]?.noteIds ?? [];
+            return {
+                setlist_id: operation.localSetlistId,
+                ...operation.values,
+                ...(update?.values ?? {}),
+                eintraege: entries.map(noten_id => ({ noten_id, pendingOffline: true })),
+                anzahl: entries.length,
+                pendingOffline: true,
+            };
+        });
+    return [...updated, ...local];
 }
 
 export async function overlayQueuedViewerChanges(noteId, notes, links) {

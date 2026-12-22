@@ -7,7 +7,32 @@ import { songFields } from "./SongList";
 import SongSammlungen from "./SongSammlungen";
 import SongNoten from "./SongNoten";
 import { ChevronLeftIcon } from "./Icons";
-import { applyQueuedSongChanges, queueSongRename, resolveOfflineId } from "../helper/offlineQueue";
+import {
+    applyQueuedSongChanges,
+    listOfflineOperations,
+    queueSongRename,
+    resolveOfflineId,
+} from "../helper/offlineQueue";
+
+async function overlaySongCollections(song, collections) {
+    const operations = await listOfflineOperations();
+    const memberships = new Set((song.sammlungen ?? []).map(collection => collection.sammlung_id));
+    for (const operation of operations
+        .filter(item =>
+            (item.type === 'addSongCollection' || item.type === 'removeSongCollection') &&
+            item.songId === song.song_id
+        )
+        .sort((a, b) => a.createdAt - b.createdAt)) {
+        if (operation.type === 'addSongCollection') memberships.add(operation.collectionId);
+        else memberships.delete(operation.collectionId);
+    }
+    return {
+        ...song,
+        sammlungen: collections
+            .filter(collection => memberships.has(collection.sammlung_id))
+            .map(({ sammlung_id, name }) => ({ sammlung_id, name })),
+    };
+}
 
 export default function SongDetails() {
     const { song_id } = useParams();
@@ -15,7 +40,7 @@ export default function SongDetails() {
     const [error, setError] = useState(null);
     const navigate = useNavigate();
 
-    const { songs, setSongs, offlineOperations } = useContext(AppContext);
+    const { songs, sammlungen, setSongs, offlineOperations } = useContext(AppContext);
     const localSong = typeof song.song_id === 'string' && song.song_id.startsWith('local:');
 
     const loadSongData = useCallback(async () => {
@@ -28,7 +53,8 @@ export default function SongDetails() {
                 }
                 const queuedSong = songs.find(item => item.song_id === song_id);
                 if (queuedSong) {
-                    setSong(await applyQueuedSongChanges(queuedSong));
+                    const updated = await applyQueuedSongChanges(queuedSong);
+                    setSong(await overlaySongCollections(updated, sammlungen));
                     setError(null);
                 } else {
                     setError('Dieser offline angelegte Song ist nicht mehr verfügbar.');
@@ -39,14 +65,15 @@ export default function SongDetails() {
             return;
         }
         try {
-            const loadedSong = await applyQueuedSongChanges(await getSongDetails(song_id));
+            const loaded = await applyQueuedSongChanges(await getSongDetails(song_id));
+            const loadedSong = await overlaySongCollections(loaded, sammlungen);
 
             setSong(loadedSong);
             setError(null);
         } catch {
             setError('Diesen Song gibt es nicht (mehr).');
         }
-    }, [song_id, songs, navigate]);
+    }, [song_id, songs, sammlungen, navigate]);
 
     useEffect(() => {
         loadSongData();
@@ -113,9 +140,7 @@ export default function SongDetails() {
                     </header>
 
                     <SongNoten song_id={song.song_id} />
-                    {localSong
-                        ? <p className="leer">Sammlungen können nach der Synchronisierung zugeordnet werden.</p>
-                        : <SongSammlungen song={song} onChanged={loadSongData} />}
+                    <SongSammlungen song={song} onChanged={loadSongData} />
                 </>
             )}
         </article>

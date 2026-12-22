@@ -11,6 +11,13 @@ const operationTitle = operation => {
     if (operation.type === 'createSong') return `Song anlegen: ${operation.values.title}`;
     if (operation.type === 'deleteSong') return 'Song löschen';
     if (operation.type === 'rename') return `Song bearbeiten: ${operation.values.title}`;
+    if (operation.type === 'createCollection') return `Sammlung anlegen: ${operation.values.name}`;
+    if (operation.type === 'renameCollection') return `Sammlung umbenennen: ${operation.values.name}`;
+    if (operation.type === 'addSongCollection') return 'Song einer Sammlung hinzufügen';
+    if (operation.type === 'removeSongCollection') return 'Song aus einer Sammlung entfernen';
+    if (operation.type === 'createSetlist') return `Setlist anlegen: ${operation.values.name}`;
+    if (operation.type === 'updateSetlist') return `Setlist bearbeiten: ${operation.values.name}`;
+    if (operation.type === 'setlistEntries') return `Setlist-Einträge speichern (${operation.noteIds.length})`;
     if (operation.type === 'upload') return `PDF hochladen: ${operation.fileName}`;
     if (operation.type === 'createNote') return 'Notiz im Viewer anlegen';
     if (operation.type === 'deleteNote') return 'Viewer-Notiz löschen';

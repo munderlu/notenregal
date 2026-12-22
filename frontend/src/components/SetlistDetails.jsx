@@ -3,12 +3,20 @@ import { useState, useEffect, useContext, useRef } from "react";
 import { AppContext } from "./AppContext";
 import {
     getSetlistDetails, updateSetlist, deleteSetlist, saveSetlistEintraege,
+    getAlleNoten, isRetryableRequestFailure,
 } from "../helper/api";
 import { formatDatum } from "../helper/datum";
 import UpdateDialogue from "./UpdateDialogue";
 import NotenAuswahl from "./NotenAuswahl";
 import { setlistFields } from "./Setlisten";
 import { ChevronLeftIcon, CloseIcon, GripIcon, PlayIcon } from "./Icons";
+import {
+    listOfflineOperations,
+    offlineQueueEvent,
+    queueSetlistEntries,
+    queueSetlistUpdate,
+    resolveOfflineId,
+} from "../helper/offlineQueue";
 
 // Einträge können dieselben Noten mehrfach enthalten – daher ein eigener Schlüssel pro Zeile
 let naechsterSchluessel = 0;
@@ -17,7 +25,7 @@ const mitSchluessel = (eintraege) => eintraege.map(e => ({ ...e, schluessel: ++n
 export default function SetlistDetails() {
     const { setlist_id } = useParams();
     const navigate = useNavigate();
-    const { setSetlisten } = useContext(AppContext);
+    const { setlisten, songs, setSetlisten } = useContext(AppContext);
 
     const [setlist, setSetlist] = useState(null);
     const [eintraege, setEintraege] = useState([]);
@@ -25,16 +33,71 @@ export default function SetlistDetails() {
 
     useEffect(() => {
         let aktiv = true;
-        getSetlistDetails(setlist_id)
-            .then(geladen => {
+        const laden = async () => {
+            try {
+                const local = String(setlist_id).startsWith('local:');
+                if (local) {
+                    const remoteId = await resolveOfflineId(setlist_id);
+                    if (remoteId !== setlist_id) {
+                        navigate(`/setlisten/${remoteId}`, { replace: true });
+                        return;
+                    }
+                }
+                const [operations, allNotes, remote] = await Promise.all([
+                    listOfflineOperations(),
+                    getAlleNoten().catch(() => []),
+                    local ? Promise.resolve(null) : getSetlistDetails(setlist_id).catch(() => null),
+                ]);
+                const localBase = setlisten.find(item => item.setlist_id === setlist_id);
+                const create = operations.find(item =>
+                    item.type === 'createSetlist' && item.localSetlistId === setlist_id
+                );
+                const base = remote ?? localBase ?? (create
+                    ? { setlist_id, ...create.values, anzahl: 0 }
+                    : null);
+                if (!base) throw new Error('Setlist nicht gefunden');
+
+                const queuedEntries = operations
+                    .filter(item => item.type === 'setlistEntries' && item.setlistId === setlist_id)
+                    .sort((a, b) => b.createdAt - a.createdAt)[0]?.noteIds;
+                let entries = remote?.eintraege ?? base.eintraege ?? [];
+                if (queuedEntries) {
+                    const uploads = operations.filter(item => item.type === 'upload');
+                    entries = queuedEntries.map(noteId => {
+                        const localUpload = uploads.find(item => `local:${item.id}` === noteId);
+                        if (localUpload) {
+                            const song = songs.find(item =>
+                                item.song_id === localUpload.songId || item.song_id === localUpload.localSongId
+                            );
+                            return {
+                                noten_id: noteId,
+                                song_id: localUpload.songId,
+                                title: song?.title ?? 'Offline-Song',
+                                composer: song?.composer ?? null,
+                                instrument: localUpload.instrument,
+                                pendingOffline: true,
+                            };
+                        }
+                        return allNotes.find(note => note.noten_id === noteId)
+                            ?? entries.find(entry => entry.noten_id === noteId);
+                    }).filter(Boolean);
+                }
                 if (!aktiv) return;
+                const geladen = { ...base, eintraege: entries };
                 setSetlist(geladen);
                 setEintraege(mitSchluessel(geladen.eintraege));
                 setError(null);
-            })
-            .catch(() => aktiv && setError('Diese Setlist gibt es nicht (mehr).'));
-        return () => { aktiv = false; };
-    }, [setlist_id]);
+            } catch {
+                if (aktiv) setError('Diese Setlist gibt es nicht (mehr) oder sie ist offline nicht verfügbar.');
+            }
+        };
+        laden();
+        window.addEventListener(offlineQueueEvent, laden);
+        return () => {
+            aktiv = false;
+            window.removeEventListener(offlineQueueEvent, laden);
+        };
+    }, [setlist_id, setlisten, songs]);
 
     // Speichervorgänge nacheinander abschicken, damit sich schnelle Klicks nicht überholen
     const speicherKette = useRef(Promise.resolve());
@@ -44,7 +107,22 @@ export default function SetlistDetails() {
         const vorher = eintraege;
         setEintraege(neu);
         const ids = neu.map(e => e.noten_id);
-        const vorgang = speicherKette.current.then(() => saveSetlistEintraege(setlist.setlist_id, ids));
+        const vorgang = speicherKette.current.then(async () => {
+            if (String(setlist.setlist_id).startsWith('local:')) {
+                await queueSetlistEntries(setlist.setlist_id, ids);
+                return;
+            }
+            if (ids.some(id => String(id).startsWith('local:'))) {
+                await queueSetlistEntries(setlist.setlist_id, ids);
+                return;
+            }
+            try {
+                await saveSetlistEintraege(setlist.setlist_id, ids);
+            } catch (error) {
+                if (!isRetryableRequestFailure(error)) throw error;
+                await queueSetlistEntries(setlist.setlist_id, ids);
+            }
+        });
         speicherKette.current = vorgang.catch(() => {});
         try {
             await vorgang;
@@ -71,7 +149,16 @@ export default function SetlistDetails() {
     };
 
     const handleUpdateSetlist = async ({ name, datum }) => {
-        const aktualisiert = await updateSetlist(setlist.setlist_id, { name, datum: datum || null });
+        const values = { name, datum: datum || null };
+        let aktualisiert;
+        try {
+            if (String(setlist.setlist_id).startsWith('local:')) throw new TypeError('Lokale Setlist');
+            aktualisiert = await updateSetlist(setlist.setlist_id, values);
+        } catch (error) {
+            if (!isRetryableRequestFailure(error)) throw error;
+            await queueSetlistUpdate(setlist.setlist_id, values);
+            aktualisiert = { ...setlist, ...values, pendingOffline: true };
+        }
 
         setSetlist(prev => ({ ...prev, ...aktualisiert }));
         setSetlisten(prev => prev.map(s =>
@@ -115,7 +202,9 @@ export default function SetlistDetails() {
                                     confirm: 'Setlist löschen? Die Songs und ihre Noten bleiben erhalten.',
                                 }}
                             />
-                            {anzahl > 0 && (
+                            {anzahl > 0 && eintraege.every(entry =>
+                                !(typeof entry.noten_id === 'string' && entry.noten_id.startsWith('local:'))
+                            ) && (
                                 <Link to={spielenUrl(1)} className="btn btn--primary btn--with-icon">
                                     <PlayIcon size={16} />
                                     <span>Spielen</span>
@@ -243,7 +332,15 @@ function SortierbareListe({ eintraege, onVerschieben, onEntfernen, spielenUrl })
                     >
                         <GripIcon size={16} />
                     </button>
-                    <Link to={spielenUrl(i + 1)} className="ablauf__link" title={`Ab hier spielen`}>
+                    <Link
+                        to={typeof e.noten_id === 'string' && e.noten_id.startsWith('local:')
+                            ? `/offline/pdf/${e.noten_id.slice('local:'.length)}`
+                            : spielenUrl(i + 1)}
+                        className="ablauf__link"
+                        title={typeof e.noten_id === 'string' && e.noten_id.startsWith('local:')
+                            ? 'Offline-PDF ansehen'
+                            : 'Ab hier spielen'}
+                    >
                         <span className="ablauf__nummer">{nummer(i)}</span>
                         <span className="ablauf__text">
                             <span className="ablauf__titel">{e.title}</span>
