@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAlleNoten, getAllSammlungen, getAllSetlisten, getAllSongs } from '../helper/api';
-import { DownloadIcon } from './Icons';
+import { DownloadIcon, SearchIcon, TrashIcon } from './Icons';
 
 async function request(url, options) {
     const response = await fetch(url, options);
@@ -21,6 +21,8 @@ export default function Freigaben() {
     const [title, setTitle] = useState('');
     const [passwort, setPasswort] = useState('');
     const [suchbegriff, setSuchbegriff] = useState('');
+    const [aktiverBereich, setAktiverBereich] = useState('songs');
+    const [listenTyp, setListenTyp] = useState('sammlungen');
     const [linkDialog, setLinkDialog] = useState(null);
     const [kopiert, setKopiert] = useState(false);
     const [fehler, setFehler] = useState('');
@@ -107,20 +109,53 @@ export default function Freigaben() {
 
     const auswahlAnzahl = Object.values(auswahl).reduce((total, ids) => total + ids.length, 0);
     const query = suchbegriff.trim().toLocaleLowerCase('de');
-    const gruppen = [
-        { field: 'song_ids', key: 'songs', id: 'song_id', label: 'Songs', text: song => [song.title, song.composer].filter(Boolean).join(' — ') },
-        { field: 'noten_ids', key: 'noten', id: 'noten_id', label: 'Einzelne Noten', text: note => `${note.title} — ${note.instrument}` },
-        { field: 'sammlung_ids', key: 'sammlungen', id: 'sammlung_id', label: 'Sammlungen & Setlisten' },
+    const visibleSongs = quellen.songs.filter(song =>
+        `${song.title} ${song.composer || ''}`.toLocaleLowerCase('de').includes(query));
+    const visibleCollections = quellen.sammlungen.filter(item =>
+        item.name.toLocaleLowerCase('de').includes(query));
+    const visibleSetlists = quellen.setlisten.filter(item =>
+        item.name.toLocaleLowerCase('de').includes(query));
+    const visibleNotes = quellen.noten.filter(note =>
+        `${note.title} ${note.instrument} ${note.composer || ''}`.toLocaleLowerCase('de').includes(query));
+    const notesBySong = visibleNotes.reduce((groups, note) => {
+        const key = note.song_id;
+        if (!groups[key]) groups[key] = { song_id: key, title: note.title, composer: note.composer, noten: [] };
+        groups[key].noten.push(note);
+        return groups;
+    }, {});
+    const selectedSummary = [
+        ...auswahl.song_ids.map(id => ({ key: `song-${id}`, label: quellen.songs.find(item => item.song_id === id)?.title, remove: () => toggle('song_ids', id) })),
+        ...auswahl.noten_ids.map(id => ({ key: `note-${id}`, label: (() => { const note = quellen.noten.find(item => item.noten_id === id); return note ? `${note.title} · ${note.instrument}` : ''; })(), remove: () => toggle('noten_ids', id) })),
+        ...auswahl.sammlung_ids.map(id => ({ key: `collection-${id}`, label: quellen.sammlungen.find(item => item.sammlung_id === id)?.name, remove: () => toggle('sammlung_ids', id) })),
+        ...auswahl.setlist_ids.map(id => ({ key: `setlist-${id}`, label: quellen.setlisten.find(item => item.setlist_id === id)?.name, remove: () => toggle('setlist_ids', id) })),
+    ].filter(item => item.label);
+    const bereiche = [
+        { id: 'songs', label: 'Songs', count: auswahl.song_ids.length },
+        { id: 'noten', label: 'Einzelne Noten', count: auswahl.noten_ids.length },
+        { id: 'sammlungen', label: 'Sammlungen & Setlisten', count: auswahl.sammlung_ids.length + auswahl.setlist_ids.length },
     ];
-    const suchtreffer = (key, item) => {
-        if (!query) return true;
-        const searchable = key === 'noten'
-            ? `${item.title} ${item.instrument} ${item.composer || ''}`
-            : key === 'songs'
-                ? `${item.title} ${item.composer || ''}`
-                : item.name;
-        return searchable.toLocaleLowerCase('de').includes(query);
-    };
+
+    function toggleAllSongs() {
+        const visibleIds = visibleSongs.map(song => song.song_id);
+        const allSelected = visibleIds.length > 0 && visibleIds.every(id => auswahl.song_ids.includes(id));
+        setAuswahl(current => ({
+            ...current,
+            song_ids: allSelected
+                ? current.song_ids.filter(id => !visibleIds.includes(id))
+                : [...new Set([...current.song_ids, ...visibleIds])],
+        }));
+    }
+
+    function toggleAllNotesForSong(notes) {
+        const ids = notes.map(note => note.noten_id);
+        const allSelected = ids.length > 0 && ids.every(id => auswahl.noten_ids.includes(id));
+        setAuswahl(current => ({
+            ...current,
+            noten_ids: allSelected
+                ? current.noten_ids.filter(id => !ids.includes(id))
+                : [...new Set([...current.noten_ids, ...ids])],
+        }));
+    }
 
     return (
         <div className="page-stack share-management">
@@ -143,49 +178,136 @@ export default function Freigaben() {
                     </label>
                     <div className="share-picker">
                         <div className="share-picker__heading">
-                            <h3>Freizugebende Inhalte</h3>
-                            <span>{auswahlAnzahl} ausgewählt</span>
+                            <div>
+                                <h3>Was möchtest du teilen?</h3>
+                                <p>Wähle Songs, einzelne Noten oder ganze Sammlungen.</p>
+                            </div>
+                            <span className="share-picker__total">{auswahlAnzahl} ausgewählt</span>
                         </div>
-                        <label className="field share-search">
+                        <label className="share-search">
+                            <SearchIcon size={18} />
                             <span className="sr-only">Inhalte suchen</span>
                             <input type="search" placeholder="Songs, Noten oder Sammlungen suchen"
                                 value={suchbegriff} onChange={event => setSuchbegriff(event.target.value)} />
                         </label>
-                        {gruppen.map(group => (
-                            <details className="share-picker__section" key={group.key} open>
-                                <summary>{group.label}<span>{
-                                    group.key === 'sammlungen'
-                                        ? auswahl.sammlung_ids.length + auswahl.setlist_ids.length
-                                        : auswahl[group.field].length
-                                } ausgewählt</span></summary>
-                                <div className="share-picker__items">
-                                    {quellen[group.key].filter(item => suchtreffer(group.key, item)).length
-                                        ? quellen[group.key].filter(item => suchtreffer(group.key, item)).map(item => (
-                                            <label key={item[group.id]} className="share-note">
-                                                <input type="checkbox"
-                                                    checked={auswahl[group.field].includes(item[group.id])}
-                                                    onChange={() => toggle(group.field, item[group.id])} />
-                                                <span>{group.text?.(item) || item.name}</span>
-                                            </label>
-                                        ))
-                                        : <p className="leer">{query ? 'Keine Treffer.' : 'Keine vorhanden.'}</p>}
-                                </div>
-                                {group.key === 'sammlungen' && (
-                                    <div className="share-picker__setlists">
-                                        <h4>Setlisten <span>{auswahl.setlist_ids.length} ausgewählt</span></h4>
-                                        {quellen.setlisten.filter(item => suchtreffer('setlisten', item)).length
-                                            ? quellen.setlisten.filter(item => suchtreffer('setlisten', item)).map(item => (
-                                                <label key={item.setlist_id} className="share-note">
-                                                    <input type="checkbox" checked={auswahl.setlist_ids.includes(item.setlist_id)}
-                                                        onChange={() => toggle('setlist_ids', item.setlist_id)} />
-                                                    <span>{item.name}</span>
-                                                </label>
-                                            ))
-                                            : <p className="leer">{query ? 'Keine Treffer.' : 'Keine vorhanden.'}</p>}
+                        <div className="share-picker__tabs" role="tablist" aria-label="Inhalt auswählen">
+                            {bereiche.map(bereich => (
+                                <button key={bereich.id} type="button" role="tab"
+                                    aria-selected={aktiverBereich === bereich.id}
+                                    className={aktiverBereich === bereich.id ? 'share-picker__tab is-active' : 'share-picker__tab'}
+                                    onClick={() => setAktiverBereich(bereich.id)}>
+                                    {bereich.label}<span>{bereich.count}</span>
+                                </button>
+                            ))}
+                        </div>
+                        <div className="share-picker__panel" role="tabpanel">
+                            {aktiverBereich === 'songs' && (
+                                <>
+                                    <div className="share-picker__list-head">
+                                        <span>{visibleSongs.length} {visibleSongs.length === 1 ? 'Song' : 'Songs'}</span>
+                                        <button type="button" className="share-picker__select-all" onClick={toggleAllSongs}
+                                            disabled={!visibleSongs.length}>
+                                            {visibleSongs.length && visibleSongs.every(song => auswahl.song_ids.includes(song.song_id))
+                                                ? 'Auswahl aufheben' : 'Alle sichtbaren auswählen'}
+                                        </button>
                                     </div>
-                                )}
-                            </details>
-                        ))}
+                                    {visibleSongs.length ? (
+                                        <div className="share-picker__items">
+                                            {visibleSongs.map(song => (
+                                                <label key={song.song_id} className="share-choice">
+                                                    <input type="checkbox" checked={auswahl.song_ids.includes(song.song_id)}
+                                                        onChange={() => toggle('song_ids', song.song_id)} />
+                                                    <span className="share-choice__text"><strong>{song.title}</strong>
+                                                        {song.composer && <small>{song.composer}</small>}
+                                                    </span>
+                                                    <span className="share-choice__hint">Alle Noten</span>
+                                                </label>
+                                            ))}
+                                        </div>
+                                    ) : <p className="share-picker__empty">{query ? 'Keine passenden Songs gefunden.' : 'Noch keine Songs vorhanden.'}</p>}
+                                </>
+                            )}
+                            {aktiverBereich === 'noten' && (
+                                visibleNotes.length ? (
+                                    <div className="share-picker__song-groups">
+                                        {Object.values(notesBySong).map(group => {
+                                            const ids = group.noten.map(note => note.noten_id);
+                                            const allSelected = ids.every(id => auswahl.noten_ids.includes(id));
+                                            return (
+                                                <section className="share-picker__song-group" key={group.song_id}>
+                                                    <header>
+                                                        <div><h4>{group.title}</h4>{group.composer && <small>{group.composer}</small>}</div>
+                                                        <button type="button" className="share-picker__select-all"
+                                                            onClick={() => toggleAllNotesForSong(group.noten)}>
+                                                            {allSelected ? 'Alle abwählen' : 'Alle auswählen'}
+                                                        </button>
+                                                    </header>
+                                                    {group.noten.map(note => (
+                                                        <label key={note.noten_id} className="share-choice share-choice--note">
+                                                            <input type="checkbox" checked={auswahl.noten_ids.includes(note.noten_id)}
+                                                                onChange={() => toggle('noten_ids', note.noten_id)} />
+                                                            <span className="share-choice__text"><strong>{note.instrument}</strong></span>
+                                                        </label>
+                                                    ))}
+                                                </section>
+                                            );
+                                        })}
+                                    </div>
+                                ) : <p className="share-picker__empty">{query ? 'Keine passenden Noten gefunden.' : 'Noch keine Noten vorhanden.'}</p>
+                            )}
+                            {aktiverBereich === 'sammlungen' && (
+                                <>
+                                    <div className="share-picker__subtabs" role="tablist" aria-label="Sammlungen oder Setlisten">
+                                        <button type="button" role="tab" aria-selected={listenTyp === 'sammlungen'}
+                                            className={listenTyp === 'sammlungen' ? 'is-active' : ''}
+                                            onClick={() => setListenTyp('sammlungen')}>Sammlungen <span>{auswahl.sammlung_ids.length}</span></button>
+                                        <button type="button" role="tab" aria-selected={listenTyp === 'setlisten'}
+                                            className={listenTyp === 'setlisten' ? 'is-active' : ''}
+                                            onClick={() => setListenTyp('setlisten')}>Setlisten <span>{auswahl.setlist_ids.length}</span></button>
+                                    </div>
+                                    {listenTyp === 'sammlungen' ? (
+                                        visibleCollections.length ? <div className="share-picker__items">
+                                            {visibleCollections.map(item => (
+                                                <label key={item.sammlung_id} className="share-choice">
+                                                    <input type="checkbox" checked={auswahl.sammlung_ids.includes(item.sammlung_id)}
+                                                        onChange={() => toggle('sammlung_ids', item.sammlung_id)} />
+                                                    <span className="share-choice__text"><strong>{item.name}</strong></span>
+                                                    <span className="share-choice__hint">Alle enthaltenen Noten</span>
+                                                </label>
+                                            ))}
+                                        </div> : <p className="share-picker__empty">{query ? 'Keine passenden Sammlungen gefunden.' : 'Noch keine Sammlungen vorhanden.'}</p>
+                                    ) : visibleSetlists.length ? <div className="share-picker__items">
+                                        {visibleSetlists.map(item => (
+                                            <label key={item.setlist_id} className="share-choice">
+                                                <input type="checkbox" checked={auswahl.setlist_ids.includes(item.setlist_id)}
+                                                    onChange={() => toggle('setlist_ids', item.setlist_id)} />
+                                                <span className="share-choice__text"><strong>{item.name}</strong>
+                                                    {item.datum && <small>{item.datum}</small>}
+                                                </span>
+                                                <span className="share-choice__hint">Alle Einträge</span>
+                                            </label>
+                                        ))}
+                                    </div> : <p className="share-picker__empty">{query ? 'Keine passenden Setlisten gefunden.' : 'Noch keine Setlisten vorhanden.'}</p>}
+                                </>
+                            )}
+                        </div>
+                        <div className="share-picker__selected">
+                            <div><strong>Ausgewählt</strong><span>{auswahlAnzahl}</span></div>
+                            {selectedSummary.length ? (
+                                <div className="share-picker__chips">
+                                    {selectedSummary.map(item => (
+                                        <button key={item.key} type="button" className="share-picker__chip"
+                                            onClick={item.remove} title="Aus Auswahl entfernen">
+                                            {item.label}<TrashIcon size={14} />
+                                        </button>
+                                    ))}
+                                    <button type="button" className="share-picker__clear"
+                                        onClick={() => setAuswahl({ noten_ids: [], song_ids: [], sammlung_ids: [], setlist_ids: [] })}>
+                                        Alles leeren
+                                    </button>
+                                </div>
+                            ) : <p>Noch keine Inhalte ausgewählt.</p>}
+                        </div>
                     </div>
                     <button className="btn btn--primary" disabled={!title.trim() || !auswahlAnzahl}>Freigabe erstellen</button>
                 </form>
